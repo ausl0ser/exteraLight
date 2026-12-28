@@ -45,11 +45,13 @@ import com.exteragram.messenger.components.CheckBoxRow
 import com.exteragram.messenger.editor
 import com.exteragram.messenger.getSectionRadiusDp
 import com.exteragram.messenger.plugins.Plugin
+import com.exteragram.messenger.plugins.PluginChannelUpdates
 import com.exteragram.messenger.plugins.PluginsConstants
 import com.exteragram.messenger.plugins.PluginsController
 import com.exteragram.messenger.plugins.analyzer.AnalyzerReport
 import com.exteragram.messenger.plugins.analyzer.PluginAnalyzer
 import com.exteragram.messenger.plugins.pip.PipController
+import com.exteragram.messenger.plugins.updates.sha256Hex
 import com.exteragram.messenger.pluginsSafeMode
 import com.exteragram.messenger.pluginsStaticAnalysis
 import com.exteragram.messenger.pluginsUnknownSources
@@ -61,6 +63,7 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.AndroidUtilities.dpf2
 import org.telegram.messenger.FileLoader
+import org.telegram.messenger.FileLog
 import org.telegram.messenger.LanguageDetector
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MediaDataController
@@ -441,8 +444,9 @@ class InstallPluginBottomSheet(
 
     private fun startAnalysis() {
         val installedPath = if (isUpdate) PluginsController.getInstance().getPluginPath(plugin.getId()) else null
+        val targetPath = params.snapshotFile?.takeIf { it.isFile }?.absolutePath ?: params.filePath
         val request = PluginAnalyzer.Request(
-            filePath = params.filePath,
+            filePath = targetPath,
             name = File(params.filePath).name,
             previousPath = installedPath,
             useCache = params.trusted,
@@ -1032,18 +1036,19 @@ class InstallPluginBottomSheet(
         if (installing) {
             return
         }
-        val file = File(params.filePath)
+        val originalFile = File(params.filePath)
+        val file = params.snapshotFile?.takeIf { it.isFile } ?: originalFile
         if (!file.exists()) {
             return
         }
         if (PluginFileViewer.canOpen(file)) {
-            val fileName = file.name.takeIf { it.contains('.') }
+            val fileName = originalFile.name.takeIf { it.contains('.') }
                 ?: (plugin.getId() + PluginsConstants.PLUGINS_EXT)
             if (PluginFileViewer.open(fragment, file, fileName)) {
                 dismiss()
             }
         } else {
-            PluginFileViewer.openExternally(fragment, file, file.name)
+            PluginFileViewer.openExternally(fragment, file, originalFile.name)
         }
     }
 
@@ -1180,7 +1185,48 @@ class InstallPluginBottomSheet(
         delayedLoadingRunnable = Runnable { button.isLoading = true }
         AndroidUtilities.runOnUIThread(delayedLoadingRunnable!!, 250)
 
+        val stagingSnapshot = params.snapshotFile
+        val expectedSnapshotHash = params.snapshotSha256
         val expected = analysisSha256
+        if (stagingSnapshot != null && expectedSnapshotHash != null) {
+            Utilities.globalQueue.postRunnable {
+                val actualHash = runCatching {
+                    if (stagingSnapshot.isFile) stagingSnapshot.sha256Hex() else null
+                }.getOrNull()
+                AndroidUtilities.runOnUIThread {
+                    if (dismissed) {
+                        return@runOnUIThread
+                    }
+                    if (actualHash == null || !actualHash.equals(expectedSnapshotHash, ignoreCase = false)) {
+                        FileLog.e("Plugin snapshot integrity check failed (expected=$expectedSnapshotHash, actual=$actualHash)")
+                        delayedLoadingRunnable?.let(AndroidUtilities::cancelRunOnUIThread)
+                        delayedLoadingRunnable = null
+                        button.isLoading = false
+                        setCancelable(true)
+                        setCanDismissWithSwipe(true)
+                        setCanDismissWithTouchOutside(true)
+                        installing = false
+                        cancellationRequested = false
+                        stagingSnapshot.delete()
+                        params.snapshotFile = null
+                        params.snapshotSha256 = null
+                        applyButtonState(true)
+                        showError("Integrity check failed: plugin snapshot was modified.")
+                        return@runOnUIThread
+                    }
+                    if (expected != null && expected != expectedSnapshotHash) {
+                        installing = false
+                        setCancelable(true)
+                        button.isLoading = false
+                        restartAnalysis()
+                        return@runOnUIThread
+                    }
+                    install(engine, stagingSnapshot.absolutePath)
+                }
+            }
+            return
+        }
+
         if (expected == null) {
             install(engine, params.filePath)
             return
@@ -1245,6 +1291,13 @@ class InstallPluginBottomSheet(
                         showError(loadError)
                     }
                     return@runOnUIThread
+                }
+                params.sourceMessageObject?.let { sourceMessage ->
+                    PluginChannelUpdates.recordPluginSource(
+                        plugin.getId(),
+                        plugin.getVersion(),
+                        sourceMessage
+                    )
                 }
                 if (enableAfterInstallation && !pluginsSafeMode) {
                     installing = true
@@ -1387,6 +1440,8 @@ class InstallPluginBottomSheet(
         analysisTask = null
         analysisSnapshot?.delete()
         analysisSnapshot = null
+        params.snapshotFile?.delete()
+        params.snapshotFile = null
         dismissed = true
         super.dismiss()
     }
@@ -1404,6 +1459,9 @@ class InstallPluginBottomSheet(
         constructor(filePath: String, @Suppress("UNUSED_PARAMETER") trusted: Boolean = false) : this(filePath, null as MessageObject?)
 
         val trusted: Boolean = source != null && isTrustedSource(source) && isMessageFile(source, filePath)
+        val sourceMessageObject: MessageObject? = source
+        var snapshotFile: File? = null
+        var snapshotSha256: String? = null
 
         var iconDrawable: Drawable? = null
 

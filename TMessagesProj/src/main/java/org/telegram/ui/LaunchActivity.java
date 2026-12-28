@@ -92,6 +92,7 @@ import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 
+import com.exteragram.messenger.ayulight.BotPrivacyRouter;
 import com.exteragram.messenger.messageexport.ChatScreenshotExportBridge;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.export.ui.ExportProgressSheet;
@@ -997,6 +998,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         final String restriction_reason = bot == null ? null : MessagesController.getInstance(currentAccount).getRestrictionReason(bot.restriction_reason);
         if (!TextUtils.isEmpty(restriction_reason)) {
             MessagesController.getInstance(currentAccount).showCantOpenAlert(lastFragment, restriction_reason);
+            return;
+        }
+        if (BotPrivacyRouter.routeOpenWebView(lastFragment, currentAccount, bot, targetAccount -> {
+            if (targetAccount == currentAccount) {
+                if (launchActivity.isFinishing() || launchActivity.isDestroyed()) return;
+                BaseFragment lf = getLastFragment();
+                if (lf == null) return;
+                BotWebViewSheet webViewSheet = new BotWebViewSheet(launchActivity, lf.getResourceProvider());
+                webViewSheet.setNeedsContext(false);
+                webViewSheet.setDefaultFullsize(sidemenu);
+                webViewSheet.setParentActivity(launchActivity);
+                webViewSheet.requestWebView(lf, props);
+                webViewSheet.show();
+            } else {
+                BotPrivacyRouter.reopenWebViewInAccount(targetAccount, props, bot, sidemenu, false, false);
+            }
+        })) {
             return;
         }
 
@@ -5911,6 +5929,31 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         if (lastFragment == null || !isActive || isFinishing() || isDestroyed()) return;
                         WebViewRequestProps props = WebViewRequestProps.of(intentAccount, user.id, user.id, null, null, BotWebViewAttachedSheet.TYPE_WEB_VIEW_BOT_APP, 0, 0L, false, botApp.app, allowWrite.get(), botAppStartParam, user, 0, botCompact, botFullscreen);
                         if (getBottomSheetTabs() != null && getBottomSheetTabs().tryReopenTab(props) != null) {
+                            return;
+                        }
+                        if (BotPrivacyRouter.routeOpenWebView(lastFragment, intentAccount, user, targetAccount -> {
+                            if (targetAccount == intentAccount) {
+                                if (!isActive || isFinishing() || isDestroyed()) return;
+                                BaseFragment lf = mainFragmentsStack == null || mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
+                                if (lf == null) return;
+                                SharedPrefsHelper.setWebViewConfirmShown(targetAccount, user.id, true);
+                                BotWebViewSheet sheet = new BotWebViewSheet(LaunchActivity.this, lf.getResourceProvider());
+                                sheet.setWasOpenedByLinkIntent(openedTelegram);
+                                sheet.setDefaultFullsize(!botCompact);
+                                if (botFullscreen) {
+                                    sheet.setFullscreen(true, false);
+                                }
+                                sheet.setNeedsContext(false);
+                                sheet.setParentActivity(LaunchActivity.this);
+                                sheet.requestWebView(lf, props);
+                                sheet.show();
+                                if (botApp.inactive || forceNotInternalForApps) {
+                                    sheet.showJustAddedBulletin();
+                                }
+                            } else {
+                                BotPrivacyRouter.reopenWebViewInAccount(targetAccount, props, user, !botCompact, botFullscreen, openedTelegram);
+                            }
+                        })) {
                             return;
                         }
                         SharedPrefsHelper.setWebViewConfirmShown(currentAccount, user.id, true);

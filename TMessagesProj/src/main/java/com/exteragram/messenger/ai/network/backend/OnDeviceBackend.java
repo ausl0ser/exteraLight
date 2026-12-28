@@ -106,6 +106,7 @@ public class OnDeviceBackend implements Backend {
         GenerativeModel model = null;
         int generation = OnDeviceAvailability.getConfigGeneration();
         try {
+            org.telegram.messenger.ApplicationLoader.ensureMlKitInitialized();
             model = OnDeviceAvailability.createModel();
             GenerativeModelFutures futures = GenerativeModelFutures.from(model);
 

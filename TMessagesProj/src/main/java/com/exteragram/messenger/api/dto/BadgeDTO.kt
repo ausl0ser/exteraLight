@@ -17,9 +17,11 @@ package com.exteragram.messenger.api.dto
 
 import com.google.gson.annotations.SerializedName
 
-data class BadgeDTO(
+data class BadgeDTO @JvmOverloads constructor(
     @SerializedName("documentId")
     val documentId: Long,
     @SerializedName("text")
-    var text: String?
+    var text: String?,
+    @SerializedName("emoji")
+    var emoji: String? = null
 )

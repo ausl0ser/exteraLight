@@ -33,6 +33,8 @@ import androidx.collection.LongSparseArray;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.inline.ExteraMathEvaluator;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
@@ -118,6 +120,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     private String quickRepliesQuery;
     private ArrayList<QuickRepliesController.QuickReply> quickReplies;
     private ArrayList<MediaDataController.KeywordResult> searchResultSuggestions;
+    private ExteraMathEvaluator.EvalResult calcResult;
     private String[] lastSearchKeyboardLanguage;
     private ArrayList<TLRPC.User> searchResultCommandsUsers;
     private ArrayList<Boolean> searchResultCommandsEphemeral;
@@ -1033,15 +1036,54 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
             AndroidUtilities.cancelRunOnUIThread(checkAgainRunnable);
             checkAgainRunnable = null;
         }
+        final boolean hadCalcResult = calcResult != null;
+        calcResult = null;
         if (TextUtils.isEmpty(text) || text.length() > MessagesController.getInstance(currentAccount).getMaxMessageLength()) {
             if (forSearch) {
                 searchGlobalSenders(null, null, null);
             }
             searchForContextBot(null, null);
+            if (hadCalcResult) {
+                notifyDataSetChanged();
+            }
             delegate.needChangePanelVisibility(false);
             lastText = null;
             clearStickers();
             return;
+        }
+        if (!usernameOnly && !forSearch && ExteraLightStyleConfig.getInlineCalculatorEnabled()
+                && text.length() >= 2 && text.charAt(0) == '='
+                && text.indexOf('\n') < 0 && text.indexOf('\r') < 0) {
+            final ExteraMathEvaluator.EvalResult eval = ExteraMathEvaluator.evaluate(text);
+            if (eval != null) {
+                searchForContextBot(null, null);
+                hintHashtag = null;
+                hintHashtagDivider = false;
+                stickers = null;
+                contextMedia = false;
+                searchResultBotContext = null;
+                searchResultBotContextSwitch = null;
+                searchResultBotWebViewSwitch = null;
+                searchResultUsernames = null;
+                searchResultUsernamesMap = null;
+                searchResultHashtags = null;
+                searchResultCommands = null;
+                searchResultCommandsHelp = null;
+                searchResultCommandsUsers = null;
+                searchResultCommandsEphemeral = null;
+                quickReplies = null;
+                searchResultSuggestions = null;
+                calcResult = eval;
+                resultStartPosition = 0;
+                resultLength = text.length();
+                lastText = null;
+                notifyDataSetChanged();
+                delegate.needChangePanelVisibility(true);
+                return;
+            }
+        }
+        if (hadCalcResult) {
+            notifyDataSetChanged();
         }
         int searchPostion = position;
         if (text.length() > 0) {
@@ -1783,6 +1825,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         if (foundContextBot != null && !inlineMediaEnabled) {
             return 1;
         }
+        if (calcResult != null) {
+            return 1;
+        }
         int count = 0;
         if (hintHashtag != null) {
             count += 2;// + (!searchResultHashtags.isEmpty() ? 1 : 0);
@@ -1809,6 +1854,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         }
         foundContextBot = null;
         hintHashtag = null;
+        calcResult = null;
         if (stickers != null) {
             stickers.clear();
         }
@@ -1837,6 +1883,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
 
     @Override
     public int getItemViewType(int position) {
+        if (calcResult != null) {
+            return 0;
+        }
         if (hintHashtag != null) {
             if (position < 2) return 6;
             position -= 2;
@@ -1887,6 +1936,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     public Object getItem(int i) {
+        if (calcResult != null) {
+            return i == 0 ? calcResult : null;
+        }
         if (hintHashtag != null) {
             if (i < 2) return null;
             i -= 2;
@@ -2111,7 +2163,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
 
         } else {
             MentionCell cell = (MentionCell) holder.itemView;
-            if (searchResultUsernames != null) {
+            if (calcResult != null) {
+                cell.setBotCommand("= " + calcResult.getResultText(), calcResult.getExpression(), null, false);
+            } else if (searchResultUsernames != null) {
                 TLObject object = searchResultUsernames.get(position);
                 if (object instanceof TLRPC.User) {
                     cell.setUser((TLRPC.User) object);

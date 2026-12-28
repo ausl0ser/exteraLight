@@ -9,6 +9,7 @@
 package org.telegram.messenger;
 
 import android.annotation.SuppressLint;
+import com.exteragram.messenger.ayulight.AyuLightConfig;
 import android.content.ClipDescription;
 import android.content.Context;
 import android.content.Intent;
@@ -8540,6 +8541,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         }
 
                         if (!isSentError) {
+                            if (msgObj != null && !scheduled && !currentSchedule && AyuLightConfig.shouldMarkReadAfterSend()) {
+                                MessagesController.getInstance(currentAccount).markPendingReadOnServerAfterSend(msgObj);
+                            }
                             getStatsController().incrementSentItemsCount(ApplicationLoader.getCurrentNetworkType(), StatsController.TYPE_MESSAGES, 1);
                             newMsgObj.send_state = MessageObject.MESSAGE_SEND_STATE_SENT;
                             newMsgObj.errorNewPriceStars = 0;
@@ -9481,10 +9485,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if ((path == null || path.length() == 0) && uri == null) {
             return ERROR_TYPE_UNSUPPORTED;
         }
-        if (uri != null && AndroidUtilities.isInternalUri(uri)) {
+        if (uri != null && (AndroidUtilities.isInternalUri(uri)
+                || ("file".equalsIgnoreCase(uri.getScheme()) && InternalPathGuard.isBlockedInternalPath(ApplicationLoader.applicationContext, uri.getPath())))) {
             return ERROR_TYPE_UNSUPPORTED;
         }
-        if (path != null && AndroidUtilities.isInternalUri(Uri.fromFile(new File(path)))) {
+        if (path != null && (AndroidUtilities.isInternalUri(Uri.fromFile(new File(path)))
+                || InternalPathGuard.isBlockedInternalPath(ApplicationLoader.applicationContext, path))) {
             return ERROR_TYPE_UNSUPPORTED;
         }
         MimeTypeMap myMime = MimeTypeMap.getSingleton();

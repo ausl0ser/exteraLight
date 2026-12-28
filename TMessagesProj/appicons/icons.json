@@ -51,6 +51,54 @@
       "author": "exteraGram"
     },
     {
+      "id": "exterapark",
+      "titleRes": "AppIconExteraPark",
+      "descriptionRes": "AppIconExteraParkInfo",
+      "author": "exteralight",
+      "authorName": "exteraLight",
+      "background": "@color/ic_background",
+      "monochrome": "@mipmap/ic_monochrome_exterapark"
+    },
+    {
+      "id": "exterapeace",
+      "titleRes": "AppIconExteraPeace",
+      "descriptionRes": "AppIconExteraPeaceInfo",
+      "author": "exteralight",
+      "authorName": "exteraLight",
+      "background": "@color/ic_background",
+      "foreground": "@drawable/ic_foreground_exterapeace",
+      "monochrome": "@drawable/ic_monochrome_exterapeace"
+    },
+    {
+      "id": "exteramono",
+      "titleRes": "AppIconExteraMono",
+      "descriptionRes": "AppIconExteraMonoInfo",
+      "author": "exteralight",
+      "authorName": "exteraLight",
+      "background": "@color/black",
+      "monochrome": "@drawable/ic_monochrome"
+    },
+    {
+      "id": "extera2wice",
+      "titleRes": "AppIconExtera2Wice",
+      "descriptionRes": "AppIconExtera2WiceInfo",
+      "component": "Extera2WiceIcon",
+      "author": "exteralight",
+      "authorName": "exteraLight",
+      "background": "@color/ic_background",
+      "monochrome": "@mipmap/ic_monochrome_extera2wice"
+    },
+    {
+      "id": "exterabunny",
+      "titleRes": "AppIconExteraBunny",
+      "descriptionRes": "AppIconExteraBunnyInfo",
+      "component": "ExteraBunnyIcon",
+      "author": "exteralight",
+      "authorName": "exteraLight",
+      "background": "@color/ic_background",
+      "monochrome": "@mipmap/ic_monochrome_exterabunny"
+    },
+    {
       "id": "mole",
       "title": "Mole",
       "author": "whatwherewhywhen"

@@ -3,6 +3,7 @@ package org.telegram.ui.Components.inset;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -15,7 +16,10 @@ import org.jspecify.annotations.Nullable;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import me.vkryl.core.BitwiseUtils;
 import me.vkryl.core.reference.ReferenceList;
@@ -47,13 +51,32 @@ public class WindowAnimatedInsetsProvider extends WindowInsetsAnimationCompat.Ca
     }
 
     private int activeAnimationsCounter;
+    private final Set<WindowInsetsAnimationCompat> unstartedAnimations =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     public boolean hasActiveAnimations() {
         return activeAnimationsCounter > 0;
     }
 
     @Override
+    public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
+        super.onPrepare(animation);
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                unstartedAnimations.add(animation);
+            } catch (Throwable ignore) {
+            }
+        }
+    }
+
+    @Override
     public WindowInsetsAnimationCompat.@NonNull BoundsCompat onStart(@NonNull WindowInsetsAnimationCompat animation, WindowInsetsAnimationCompat.@NonNull BoundsCompat bounds) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                unstartedAnimations.remove(animation);
+            } catch (Throwable ignore) {
+            }
+        }
         if (activeAnimationsCounter == 0) {
             dispatchWindowInsetsAnimationStart();
         }
@@ -64,7 +87,21 @@ public class WindowAnimatedInsetsProvider extends WindowInsetsAnimationCompat.Ca
     @Override
     public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
         super.onEnd(animation);
-        activeAnimationsCounter--;
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                if (unstartedAnimations.remove(animation)) {
+                    // Android 16/17 workaround: onPrepare -> onEnd without onStart
+                    if (activeAnimationsCounter < 0) {
+                        activeAnimationsCounter = 0;
+                    }
+                    return;
+                }
+            } catch (Throwable ignore) {
+            }
+        }
+        if (activeAnimationsCounter > 0) {
+            activeAnimationsCounter--;
+        }
         if (activeAnimationsCounter == 0) {
             dispatchWindowInsetsAnimationFinish();
         }

@@ -12,7 +12,7 @@
 -->
 
 <resources>
-    <string name="exteraAppName" translatable="false">exteraGram</string>
+    <string name="exteraAppName" translatable="false">exteraLight</string>
     <string name="Preferences">Настройки exteraGram</string>
 
     <!-- Главное меню -->
@@ -45,7 +45,7 @@
     <string name="WeatherPill">Погода</string>
     <string name="WeatherSettingsInfo">Выберите способ определения местоположения для получения данных о погоде.</string>
     <string name="WeatherLocation">Определение местоположения</string>
-    <string name="WeatherLocationPermissionNo">Для отображения погоды exteraGram требуется доступ к вашей геопозиции.</string>
+    <string name="WeatherLocationPermissionNo">Для отображения погоды exteraLight требуется доступ к вашей геопозиции.</string>
     <string name="WeatherLocationPermissionGrant">Предоставить доступ</string>
     <string name="WeatherLocationServicesEnable">Включить геолокацию</string>
     <string name="WeatherPillTopInfo">Настройки виджета погоды для Pill Stack.</string>
@@ -325,6 +325,11 @@
     <string name="AppIconOrbit">Орбита</string>
     <string name="AppIconSus">Предатель</string>
     <string name="AppIconWinter">Зима</string>
+    <string name="AppIconExteraPark" translatable="false">exteraPark</string>
+    <string name="AppIconExteraPeace" translatable="false">exteraPeace</string>
+    <string name="AppIconExteraMono" translatable="false">exteraMono</string>
+    <string name="AppIconExtera2Wice" translatable="false">extera2Wice</string>
+    <string name="AppIconExteraBunny" translatable="false">exteraBunny</string>
     <string name="AppIconsKeep">Оставить такую</string>
 
     <!-- Размытие -->
@@ -974,7 +979,7 @@
 
     <!-- Блокировщик рекламы -->
     <string name="PageBlocked">Страница заблокирована</string>
-    <string name="PageBlockedDescription">exteraGram предотвратил загрузку следующей страницы:\n**%1$s**</string>
+    <string name="PageBlockedDescription">exteraLight предотвратил загрузку следующей страницы:\n**%1$s**</string>
     <string name="PageBlockedGoBack">Назад</string>
     <string name="BlockAds">Блокировка рекламы</string>
     <string name="BlockedRequests_one">%1$d заблокировано</string>

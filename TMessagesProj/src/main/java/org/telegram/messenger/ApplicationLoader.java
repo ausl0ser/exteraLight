@@ -42,6 +42,8 @@ import com.exteragram.messenger.ProxyDisableCondition;
 import com.exteragram.messenger.debug.FreezeMonitor;
 import com.exteragram.messenger.debug.HeapMonitor;
 import com.exteragram.messenger.debug.LoadMonitor;
+import com.exteragram.messenger.exterabox.ExteraBoxController;
+import com.exteragram.messenger.exteralight.badges.ExteraLightBadgesController;
 import com.exteragram.messenger.icons.IconManager;
 import com.exteragram.messenger.plugins.utils.NativeCrashHandler;
 import com.exteragram.messenger.plugins.PluginsController;
@@ -88,6 +90,8 @@ public class ApplicationLoader extends Application implements Provider {
     private static int lastKnownNetworkType = -1;
     private static final String PREF_PROXY_AUTO_DISABLED = "proxy_auto_disabled_by_vpn";
     private static volatile boolean exteraHookEmbeddedConfigured = false;
+    private static volatile boolean auxiliaryProcess = false;
+    private static volatile boolean mlKitInitialized = false;
 
     public static long startTime;
 
@@ -219,6 +223,7 @@ public class ApplicationLoader extends Application implements Provider {
 
                     }
                     checkProxyForNetworkState();
+                    ExteraBoxController.getInstance().onNetworkChanged(isNetworkOnline());
 
                     boolean isSlow = isConnectionSlow();
                     for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -284,10 +289,14 @@ public class ApplicationLoader extends Application implements Provider {
             DownloadController.getInstance(a);
         }
         BillingController.getInstance().startConnection();
-        // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
-        // frame does not wait for it.
-        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+        // HTML widgets: the isolated engine's process up front only when auto-run is enabled.
+        if (ExteraConfig.getAutoRunWidgets()) {
+            AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
+                    () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+        }
+        if (!auxiliaryProcess) {
+            Utilities.globalQueue.postRunnable(ApplicationLoader::ensureMlKitInitialized);
+        }
     }
 
     public ApplicationLoader() {
@@ -310,11 +319,13 @@ public class ApplicationLoader extends Application implements Provider {
         }
         super.onCreate();
         if (AppProcess.isPluginAnalyzer()) {
+            auxiliaryProcess = true;
             return;
         }
 
         // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
         if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            auxiliaryProcess = true;
             return;
         }
 
@@ -420,6 +431,15 @@ public class ApplicationLoader extends Application implements Provider {
         AppIconController.fixLauncherIconIfNeeded();
         ProxyRotationController.init();
         ProxyPingController.init();
+        System.setProperty("musicactions.bridge", "local");
+        Utilities.globalQueue.postRunnable(() -> {
+            com.exteragram.messenger.exteralight.ExteraLightStyleConfig.warmUp();
+            com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.warmUp();
+            com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig.warmUp();
+            com.exteragram.messenger.ayulight.AyuLightConfig.warmUp();
+        });
+        ExteraBoxController.getInstance().initOnStartup();
+        ExteraLightBadgesController.INSTANCE.init();
 
         // extera debug
         HeapMonitor.init();
@@ -480,7 +500,7 @@ public class ApplicationLoader extends Application implements Provider {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (AppProcess.isPluginAnalyzer()) {
+        if (auxiliaryProcess || AppProcess.isPluginAnalyzer()) {
             return;
         }
         try {
@@ -493,16 +513,52 @@ public class ApplicationLoader extends Application implements Provider {
         }
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (auxiliaryProcess || AppProcess.isPluginAnalyzer()) {
+            return;
+        }
+    }
+
+    public static void ensureMlKitInitialized() {
+        if (mlKitInitialized || auxiliaryProcess || applicationContext == null) {
+            return;
+        }
+        synchronized (ApplicationLoader.class) {
+            if (mlKitInitialized || applicationContext == null) {
+                return;
+            }
+            try {
+                com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(applicationContext);
+                mlKitInitialized = true;
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
     private static FirebaseAnalytics firebaseAnalytics;
     private static FirebaseCrashlytics firebaseCrashlytics;
 
     private void initFirebase() {
         AndroidUtilities.runOnUIThread(() -> {
-            firebaseAnalytics = FirebaseAnalytics.getInstance(this);
-            firebaseCrashlytics = FirebaseCrashlytics.getInstance();
-            firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
-            firebaseAnalytics.setAnalyticsCollectionEnabled(ExteraConfig.getUseGoogleAnalytics());
-            firebaseCrashlytics.setCrashlyticsCollectionEnabled(ExteraConfig.getUseGoogleCrashlytics());
+            if (!ExteraConfig.getUseGoogleAnalytics() && !ExteraConfig.getUseGoogleCrashlytics()) {
+                return;
+            }
+            try {
+                if (ExteraConfig.getUseGoogleAnalytics()) {
+                    firebaseAnalytics = FirebaseAnalytics.getInstance(this);
+                    firebaseAnalytics.setAnalyticsCollectionEnabled(true);
+                }
+                if (ExteraConfig.getUseGoogleCrashlytics()) {
+                    firebaseCrashlytics = FirebaseCrashlytics.getInstance();
+                    firebaseCrashlytics.setCustomKey("app_flavor", BuildVars.IS_LITE_VERSION ? "lite" : "full");
+                    firebaseCrashlytics.setCrashlyticsCollectionEnabled(true);
+                }
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
         });
     }
 
@@ -555,22 +611,51 @@ public class ApplicationLoader extends Application implements Provider {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     if (networkCallback == null) {
                         networkCallback = new ConnectivityManager.NetworkCallback() {
+                            private long lastNetHandle = -1L;
+                            private int lastTransportMask = -1;
+                            private boolean lastValidated = false;
+
+                            private int transportMask(NetworkCapabilities caps) {
+                                int mask = 0;
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask |= 1;
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask |= 2;
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask |= 4;
+                                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask |= 8;
+                                return mask;
+                            }
+
                             @Override
                             public void onAvailable(@NonNull Network network) {
                                 lastKnownNetworkType = -1;
                                 checkProxyForNetworkState();
+                                lastNetHandle = network.getNetworkHandle();
+                                ExteraBoxController.getInstance().onNetworkChanged(isNetworkOnline());
                             }
 
                             @Override
                             public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities networkCapabilities) {
                                 lastKnownNetworkType = -1;
                                 checkProxyForNetworkState();
+                                long handle = network.getNetworkHandle();
+                                int mask = transportMask(networkCapabilities);
+                                boolean validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                                boolean changed = handle != lastNetHandle || mask != lastTransportMask || (validated && !lastValidated);
+                                if (changed) {
+                                    lastNetHandle = handle;
+                                    lastTransportMask = mask;
+                                    lastValidated = validated;
+                                    ExteraBoxController.getInstance().onNetworkChanged(isNetworkOnline());
+                                }
                             }
 
                             @Override
                             public void onLost(@NonNull Network network) {
                                 lastKnownNetworkType = -1;
+                                lastNetHandle = -1L;
+                                lastTransportMask = -1;
+                                lastValidated = false;
                                 checkProxyForNetworkState();
+                                ExteraBoxController.getInstance().onNetworkChanged(isNetworkOnline());
                             }
                         };
                         connectivityManager.registerDefaultNetworkCallback(networkCallback);
@@ -584,6 +669,9 @@ public class ApplicationLoader extends Application implements Provider {
 
     public static void checkProxyForNetworkState() {
         if (applicationContext == null) {
+            return;
+        }
+        if (ExteraBoxController.getInstance().isEnabledFast()) {
             return;
         }
         try {

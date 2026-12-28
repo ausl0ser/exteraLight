@@ -21,6 +21,9 @@ import static org.telegram.ui.Stories.HighlightMessageSheet.tiersEqual;
 import static org.telegram.ui.Stories.HighlightMessageSheet.tiersToString;
 
 import android.Manifest;
+import com.exteragram.messenger.ayulight.AyuLightConfig;
+import com.exteragram.messenger.ayulight.AyuLightDatabase;
+import com.exteragram.messenger.ayulight.BotPrivacyRouter;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Context;
@@ -6518,6 +6521,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        pendingGhostReads.clear();
         FolderRoles.getInstance(currentAccount).clear();
         getContactsController().cleanup();
         MediaController.getInstance().cleanup();
@@ -6768,6 +6772,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isChatNoForwards(TLRPC.Chat chat) {
+        if (AyuLightConfig.getAllowSaveProtected()) {
+            return false;
+        }
         if (chat == null) {
             return false;
         }
@@ -6793,6 +6800,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isUserNoForwards(TLRPC.UserFull userFull) {
+        if (AyuLightConfig.getAllowSaveProtected()) {
+            return false;
+        }
         if (userFull == null) {
             return false;
         }
@@ -8390,6 +8400,38 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    private void markTtlMessagesDeletedInAyu(long dialogId, ArrayList<Integer> mids) {
+        if (mids == null || mids.isEmpty()) {
+            return;
+        }
+        final ArrayList<Integer> midsCopy = new ArrayList<>(mids);
+        AyuLightDatabase.getInstance(currentAccount).markDeleted(dialogId, midsCopy);
+        Runnable uiUpdate = () -> {
+            java.util.HashSet<Integer> midSet = new java.util.HashSet<>(midsCopy);
+            ArrayList<MessageObject> objs = dialogMessage.get(dialogId);
+            if (objs != null) {
+                for (int i = 0; i < objs.size(); i++) {
+                    MessageObject obj = objs.get(i);
+                    if (obj != null && midSet.contains(obj.getId())) {
+                        obj.deleted = true;
+                    }
+                }
+            }
+            for (int i = 0; i < midsCopy.size(); i++) {
+                MessageObject obj = dialogMessagesByIds.get(midsCopy.get(i));
+                if (obj != null && obj.getDialogId() == dialogId) {
+                    obj.deleted = true;
+                }
+            }
+            getNotificationCenter().postNotificationName(AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED);
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            uiUpdate.run();
+        } else {
+            AndroidUtilities.runOnUIThread(uiUpdate);
+        }
+    }
+
     private boolean checkDeletingTask(boolean runnable) {
         int currentServerTime = getConnectionsManager().getCurrentTime();
 
@@ -8402,10 +8444,16 @@ public class MessagesController extends BaseController implements NotificationCe
             LongSparseArray<ArrayList<Integer>> task = currentDeletingTaskMids != null ? currentDeletingTaskMids.clone() : null;
             LongSparseArray<ArrayList<Integer>> taskMedia = currentDeletingTaskMediaMids != null ? currentDeletingTaskMediaMids.clone() : null;
             AndroidUtilities.runOnUIThread(() -> {
+                final boolean saveTtl = AyuLightConfig.getSaveTtlMedia();
                 if (task != null) {
                     for (int a = 0, N = task.size(); a < N; a++) {
+                        long dialogId = task.keyAt(a);
                         ArrayList<Integer> mids = task.valueAt(a);
-                        deleteMessages(mids, null, null, task.keyAt(a), 0, true, 0, !mids.isEmpty() && mids.get(0) > 0);
+                        if (saveTtl) {
+                            markTtlMessagesDeletedInAyu(dialogId, mids);
+                        } else {
+                            deleteMessages(mids, null, null, dialogId, 0, true, 0, !mids.isEmpty() && mids.get(0) > 0);
+                        }
                     }
                 }
                 if (taskMedia != null) {
@@ -8417,13 +8465,23 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (checkViewer && viewerObject != null && viewerObject.currentAccount == currentAccount && viewerObject.getDialogId() == dialogId && mids.contains(viewerObject.getId())) {
                             final int id = viewerObject.getId();
                             mids.remove((Integer) id);
-                            viewerObject.forceExpired = true;
-                            final long taskId = createDeleteShowOnceTask(dialogId, id);
-                            SecretMediaViewer.getInstance().setOnClose(() -> doDeleteShowOnceTask(taskId, dialogId, id));
-                            getNotificationCenter().postNotificationName(NotificationCenter.updateMessageMedia, viewerObject.messageOwner);
+                            if (saveTtl) {
+                                ArrayList<Integer> single = new ArrayList<>(1);
+                                single.add(id);
+                                markTtlMessagesDeletedInAyu(dialogId, single);
+                            } else {
+                                viewerObject.forceExpired = true;
+                                final long taskId = createDeleteShowOnceTask(dialogId, id);
+                                SecretMediaViewer.getInstance().setOnClose(() -> doDeleteShowOnceTask(taskId, dialogId, id));
+                                getNotificationCenter().postNotificationName(NotificationCenter.updateMessageMedia, viewerObject.messageOwner);
+                            }
                         }
                         if (!mids.isEmpty()) {
-                            getMessagesStorage().emptyMessagesMedia(dialogId, mids);
+                            if (saveTtl) {
+                                markTtlMessagesDeletedInAyu(dialogId, mids);
+                            } else {
+                                getMessagesStorage().emptyMessagesMedia(dialogId, mids);
+                            }
                         }
                     }
                 }
@@ -10657,26 +10715,47 @@ public class MessagesController extends BaseController implements NotificationCe
             if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {
                 if (ApplicationLoader.mainInterfacePausedStageQueueTime != 0 && Math.abs(ApplicationLoader.mainInterfacePausedStageQueueTime - System.currentTimeMillis()) > 1000) {
                     if (statusSettingState != 1 && (lastStatusUpdateTime == 0 || Math.abs(System.currentTimeMillis() - lastStatusUpdateTime) >= 55000 || offlineSent)) {
-                        statusSettingState = 1;
-
-                        if (statusRequest != 0) {
-                            getConnectionsManager().cancelRequest(statusRequest, true);
-                        }
-
-                        TL_account.updateStatus req = new TL_account.updateStatus();
-                        req.offline = false;
-                        statusRequest = getConnectionsManager().sendRequest(req, (response, error) -> {
-                            if (error == null) {
-                                lastStatusUpdateTime = System.currentTimeMillis();
-                                offlineSent = false;
-                                statusSettingState = 0;
-                            } else {
-                                if (lastStatusUpdateTime != 0) {
-                                    lastStatusUpdateTime += 5000;
-                                }
+                        if (AyuLightConfig.shouldBlockOnlineStatus()) {
+                            if (statusRequest != 0) {
+                                getConnectionsManager().cancelRequest(statusRequest, true);
+                                statusRequest = 0;
                             }
-                            statusRequest = 0;
-                        });
+                            statusSettingState = 2;
+                            if (!offlineSent) {
+                                TL_account.updateStatus req = new TL_account.updateStatus();
+                                req.offline = true;
+                                statusRequest = getConnectionsManager().sendRequest(req, (response, error) -> {
+                                    if (error == null) {
+                                        offlineSent = true;
+                                    } else if (lastStatusUpdateTime != 0) {
+                                        lastStatusUpdateTime += 5000;
+                                    }
+                                    statusRequest = 0;
+                                });
+                            }
+                        } else {
+                            statusSettingState = 1;
+
+                            if (statusRequest != 0) {
+                                getConnectionsManager().cancelRequest(statusRequest, true);
+                            }
+
+                            TL_account.updateStatus req = new TL_account.updateStatus();
+                            req.offline = false;
+                            statusRequest = getConnectionsManager().sendRequest(req, (response, error) -> {
+                                if (error == null) {
+                                    lastStatusUpdateTime = System.currentTimeMillis();
+                                    offlineSent = false;
+                                    statusSettingState = 0;
+                                    AyuLightConfig.recordOnlineSent(getConnectionsManager().getCurrentTime());
+                                } else {
+                                    if (lastStatusUpdateTime != 0) {
+                                        lastStatusUpdateTime += 5000;
+                                    }
+                                }
+                                statusRequest = 0;
+                            });
+                        }
                     }
                 }
             } else if (statusSettingState != 2 && !offlineSent && Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000) {
@@ -11533,6 +11612,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
+        if (AyuLightConfig.shouldBlockTypingForDialog(currentAccount, dialogId)) {
+            return false;
+        }
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
@@ -14187,7 +14269,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("checkLastDialogMessage for " + dialog.id + " has not message");
                         }
-                        if (getMediaDataController().getDraft(dialog.id, 0) == null) {
+                        if (getMediaDataController().getDraft(dialog.id, 0) == null && !AyuLightConfig.getSaveDeletedMessages()) {
                             TLRPC.Dialog currentDialog = dialogs_dict.get(dialog.id);
                             if (currentDialog == null) {
                                 if (BuildVars.LOGS_ENABLED) {
@@ -14627,6 +14709,9 @@ public class MessagesController extends BaseController implements NotificationCe
         long dialogId = messageObject.getDialogId();
         getMessagesStorage().markMessagesContentAsRead(dialogId, arrayList, 0, 0);
         getNotificationCenter().postNotificationName(NotificationCenter.messagesReadContent, dialogId, arrayList);
+        if (AyuLightConfig.shouldBlockReadMessagesForDialog(currentAccount, dialogId)) {
+            return;
+        }
         if (messageObject.getId() < 0) {
             markMessageAsRead(messageObject.getDialogId(), messageObject.messageOwner.random_id, Integer.MIN_VALUE);
         } else {
@@ -14655,6 +14740,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public void markMentionMessageAsRead(int mid, long channelId, long did) {
         getMessagesStorage().markMentionMessageAsRead(did, mid, did);
+        if (AyuLightConfig.shouldBlockReadMessagesForDialog(currentAccount, did)) {
+            return;
+        }
         if (channelId != 0) {
             TLRPC.TL_channels_readMessageContents req = new TLRPC.TL_channels_readMessageContents();
             req.channel = getInputChannel(channelId);
@@ -14694,6 +14782,10 @@ public class MessagesController extends BaseController implements NotificationCe
         getMessagesStorage().removePendingTask(taskId);
         ArrayList<Integer> mids = new ArrayList<>();
         mids.add(mid);
+        if (AyuLightConfig.getSaveTtlMedia()) {
+            markTtlMessagesDeletedInAyu(dialogId, mids);
+            return;
+        }
         getMessagesStorage().emptyMessagesMedia(dialogId, mids);
     }
 
@@ -14703,6 +14795,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public void markMessageAsRead2(long dialogId, int mid, TLRPC.InputChannel inputChannel, int ttl, long taskId, boolean createDeleteTask) {
         if (mid == 0 || ttl < 0) {
+            return;
+        }
+        if (taskId == 0 && AyuLightConfig.shouldBlockReadMessagesForDialog(currentAccount, dialogId)) {
             return;
         }
         if (DialogObject.isChatDialog(dialogId) && inputChannel == null) {
@@ -14780,7 +14875,77 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    private final ConcurrentHashMap<String, ReadTask> pendingGhostReads = new ConcurrentHashMap<>();
+
+    public void clearPendingGhostReads() {
+        pendingGhostReads.clear();
+    }
+
+    public void markPendingReadOnServerAfterSend(MessageObject msgObj) {
+        if (msgObj == null) {
+            return;
+        }
+        long dialogId = msgObj.getDialogId();
+        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) {
+            return;
+        }
+        long topicId = msgObj.getTopicId();
+        long monoForumPeerId = (topicId != 0 && isMonoForum(dialogId)) ? topicId : 0;
+        markPendingReadOnServerAfterSend(dialogId, topicId, monoForumPeerId);
+    }
+
+    public void markPendingReadOnServerAfterSend(long dialogId) {
+        markPendingReadOnServerAfterSend(dialogId, 0, 0);
+    }
+
+    public void markPendingReadOnServerAfterSend(long dialogId, long topicOrReplyId, long monoForumPeerId) {
+        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) {
+            return;
+        }
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            AndroidUtilities.runOnUIThread(() -> markPendingReadOnServerAfterSend(dialogId, topicOrReplyId, monoForumPeerId));
+            return;
+        }
+        String key = dialogId + ":" + topicOrReplyId + ":" + monoForumPeerId;
+        ReadTask task = pendingGhostReads.remove(key);
+        if (task == null && topicOrReplyId == 0 && monoForumPeerId == 0) {
+            TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
+            if (dialog != null && dialog.unread_count > 0 && dialog.top_message > 0) {
+                task = new ReadTask();
+                task.dialogId = dialogId;
+                task.maxId = dialog.top_message;
+            }
+        }
+        if (task != null && task.maxId > 0) {
+            sendReadTaskRequest(task);
+        }
+    }
+
     private void completeReadTask(ReadTask task) {
+        if (task != null && AyuLightConfig.shouldBlockReadMessagesForDialog(currentAccount, task.dialogId)) {
+            if (task != null && task.dialogId != 0 && task.maxId > 0) {
+                String key = task.dialogId + ":" + task.replyId + ":" + task.monoForumPeerId;
+                pendingGhostReads.compute(key, (k, prev) -> {
+                    if (prev == null) {
+                        ReadTask copy = new ReadTask();
+                        copy.dialogId = task.dialogId;
+                        copy.replyId = task.replyId;
+                        copy.monoForumPeerId = task.monoForumPeerId;
+                        copy.maxId = task.maxId;
+                        copy.maxDate = task.maxDate;
+                        return copy;
+                    }
+                    prev.maxId = Math.max(prev.maxId, task.maxId);
+                    prev.maxDate = Math.max(prev.maxDate, task.maxDate);
+                    return prev;
+                });
+            }
+            return;
+        }
+        sendReadTaskRequest(task);
+    }
+
+    private void sendReadTaskRequest(ReadTask task) {
         if (task.replyId != 0 && task.monoForumPeerId == 0) {
             TLRPC.TL_messages_readDiscussion req = new TLRPC.TL_messages_readDiscussion();
             req.msg_id = (int) task.replyId;
@@ -14887,6 +15052,9 @@ public class MessagesController extends BaseController implements NotificationCe
             return;
         }
         getMessagesStorage().resetMentionsCount(dialogId, topicId, 0);
+        if (AyuLightConfig.shouldBlockReadMessagesForDialog(currentAccount, dialogId)) {
+            return;
+        }
         TLRPC.TL_messages_readMentions req = new TLRPC.TL_messages_readMentions();
         req.peer = getInputPeer(dialogId);
         if (topicId != 0) {
@@ -16357,6 +16525,7 @@ public class MessagesController extends BaseController implements NotificationCe
     public void performLogout(int type) {
         if (type == 1) {
             GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
+            AyuLightDatabase.getInstance(currentAccount).clearAll(null);
             unregistedPush();
             TLRPC.TL_auth_logOut req = new TLRPC.TL_auth_logOut();
             getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -16370,6 +16539,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
             });
         } else {
+            AyuLightDatabase.getInstance(currentAccount).clearAll(null);
             getConnectionsManager().cleanup(type == 2);
         }
         getUserConfig().clearConfig();
@@ -17831,7 +18001,87 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    private void saveDeletedMessagesToAyuDb(org.telegram.SQLite.SQLiteDatabase db, ArrayList<Integer> idsSnapshot, long channelId) {
+        if (db == null || idsSnapshot == null || idsSnapshot.isEmpty()) {
+            return;
+        }
+        final AyuLightDatabase ayuDb = AyuLightDatabase.getInstance(currentAccount);
+        java.util.HashMap<Long, java.util.List<Integer>> allBatch = new java.util.HashMap<>();
+        final int chunkSize = 400;
+        for (int start = 0; start < idsSnapshot.size(); start += chunkSize) {
+            int end = Math.min(idsSnapshot.size(), start + chunkSize);
+            StringBuilder sb = new StringBuilder();
+            for (int idx = start; idx < end; idx++) {
+                Integer midVal = idsSnapshot.get(idx);
+                if (midVal == null || midVal <= 0) {
+                    continue;
+                }
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(midVal.intValue());
+            }
+            if (sb.length() == 0) {
+                continue;
+            }
+            org.telegram.SQLite.SQLiteCursor cursor = null;
+            try {
+                String sql = channelId != 0
+                        ? "SELECT uid, mid FROM messages_v2 WHERE uid = " + (-channelId) + " AND mid IN(" + sb.toString() + ")"
+                        : "SELECT uid, mid FROM messages_v2 WHERE is_channel = 0 AND mid IN(" + sb.toString() + ")";
+                cursor = db.queryFinalized(sql);
+                while (cursor.next()) {
+                    long u = cursor.longValue(0);
+                    int m = cursor.intValue(1);
+                    java.util.List<Integer> list = allBatch.get(u);
+                    if (list == null) {
+                        list = new ArrayList<>();
+                        allBatch.put(u, list);
+                    }
+                    list.add(m);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+            }
+        }
+        if (!allBatch.isEmpty()) {
+            ayuDb.markDeletedBatch(allBatch);
+            final java.util.HashMap<Long, java.util.List<Integer>> uiNotifyBatch = allBatch;
+            AndroidUtilities.runOnUIThread(() -> {
+                for (java.util.Map.Entry<Long, java.util.List<Integer>> entry : uiNotifyBatch.entrySet()) {
+                    long uid = entry.getKey();
+                    java.util.List<Integer> mids = entry.getValue();
+                    if (mids == null || mids.isEmpty()) {
+                        continue;
+                    }
+                    ArrayList<MessageObject> objs = dialogMessage.get(uid);
+                    if (objs != null) {
+                        java.util.HashSet<Integer> midSet = new java.util.HashSet<>(mids);
+                        for (int i = 0; i < objs.size(); i++) {
+                            MessageObject obj = objs.get(i);
+                            if (obj != null && midSet.contains(obj.getId())) {
+                                obj.deleted = true;
+                            }
+                        }
+                    }
+                }
+                getNotificationCenter().postNotificationName(AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED);
+            });
+        }
+    }
+
     protected void deleteMessagesByPush(long dialogId, ArrayList<Integer> ids, long channelId) {
+        if (AyuLightConfig.getSaveDeletedMessages()) {
+            getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                getMessagesStorage().deletePushMessages(dialogId, ids);
+                saveDeletedMessagesToAyuDb(getMessagesStorage().getDatabase(), ids, channelId);
+            });
+            return;
+        }
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
             AndroidUtilities.runOnUIThread(() -> {
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, ids, channelId, false);
@@ -20144,19 +20394,26 @@ public class MessagesController extends BaseController implements NotificationCe
                     ephemeralUpdates.welcomeMessagesToEdit.convertedByDialog.keyAt(a), -2, 0, false, ChatActivity.MODE_WELCOME_MESSAGES, 0);
             }
         }
-        if (ephemeralMessagesDeletedArr != null) {
+        if (ephemeralMessagesDeletedArr != null && !AyuLightConfig.getSaveTtlMedia()) {
             getMessagesStorage().deleteEphemeralMessages(ephemeralMessagesDeletedArr, true);
         }
 
 
         if (editingMessages != null) {
+            final AyuLightDatabase ayuDb = AyuLightConfig.getSaveEditHistory() ? AyuLightDatabase.getInstance(currentAccount) : null;
             for (int b = 0, size = editingMessages.size(); b < size; b++) {
+                long editDialogId = editingMessages.keyAt(b);
                 TLRPC.TL_messages_messages messagesRes = new TLRPC.TL_messages_messages();
                 ArrayList<MessageObject> messageObjects = editingMessages.valueAt(b);
                 for (int a = 0, size2 = messageObjects.size(); a < size2; a++) {
-                    messagesRes.messages.add(messageObjects.get(a).messageOwner);
+                    TLRPC.Message editedMsg = messageObjects.get(a).messageOwner;
+                    messagesRes.messages.add(editedMsg);
                 }
-                getMessagesStorage().putMessages(messagesRes, editingMessages.keyAt(b), -2, 0, false, 0, 0);
+                if (ayuDb != null && !messagesRes.messages.isEmpty()) {
+                    final ArrayList<TLRPC.Message> editedSnapshot = new ArrayList<>(messagesRes.messages);
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> ayuDb.recordEditsFromStorageSync(editDialogId, editedSnapshot));
+                }
+                getMessagesStorage().putMessages(messagesRes, editDialogId, -2, 0, false, 0, 0);
             }
             LongSparseArray<ArrayList<MessageObject>> editingMessagesFinal = editingMessages;
             getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
@@ -21431,13 +21688,18 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
             if (deletedMessagesFinal != null) {
+                final boolean saveDeleted = AyuLightConfig.getSaveDeletedMessages();
+                final AyuLightDatabase ayuDb = saveDeleted ? AyuLightDatabase.getInstance(currentAccount) : null;
+                java.util.HashMap<Long, java.util.List<Integer>> pendingBatch = null;
                 for (int a = 0, size = deletedMessagesFinal.size(); a < size; a++) {
                     long dialogId = deletedMessagesFinal.keyAt(a);
                     ArrayList<Integer> arrayList = deletedMessagesFinal.valueAt(a);
                     if (arrayList == null) {
                         continue;
                     }
-                    getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -dialogId, false);
+                    if (!saveDeleted) {
+                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, arrayList, -dialogId, false);
+                    }
                     if (dialogId == 0) {
                         for (int b = 0, size2 = arrayList.size(); b < size2; b++) {
                             Integer id = arrayList.get(b);
@@ -21447,9 +21709,33 @@ public class MessagesController extends BaseController implements NotificationCe
                                     FileLog.d("mark messages " + obj.getId() + " deleted");
                                 }
                                 obj.deleted = true;
+                                if (ayuDb != null) {
+                                    if (pendingBatch == null) {
+                                        pendingBatch = new java.util.HashMap<>();
+                                    }
+                                    long objDid = obj.getDialogId();
+                                    java.util.List<Integer> list = pendingBatch.get(objDid);
+                                    if (list == null) {
+                                        list = new ArrayList<>();
+                                        pendingBatch.put(objDid, list);
+                                    }
+                                    list.add(id);
+                                }
                             }
                         }
                     } else {
+                        if (ayuDb != null) {
+                            long ayuDialogId = dialogId > 0 ? -dialogId : dialogId;
+                            if (pendingBatch == null) {
+                                pendingBatch = new java.util.HashMap<>();
+                            }
+                            java.util.List<Integer> list = pendingBatch.get(ayuDialogId);
+                            if (list == null) {
+                                pendingBatch.put(ayuDialogId, new ArrayList<>(arrayList));
+                            } else {
+                                list.addAll(arrayList);
+                            }
+                        }
                         ArrayList<MessageObject> objs = dialogMessage.get(dialogId);
                         if (objs != null) {
                             for (int i = 0; i < objs.size(); ++i) {
@@ -21465,6 +21751,12 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                         }
                     }
+                }
+                if (ayuDb != null && pendingBatch != null && !pendingBatch.isEmpty()) {
+                    ayuDb.markDeletedBatch(pendingBatch);
+                }
+                if (saveDeleted) {
+                    getNotificationCenter().postNotificationName(AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED);
                 }
                 getNotificationsController().removeDeletedMessagesFromNotifications(deletedMessagesFinal, false);
             }
@@ -21490,21 +21782,29 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
             if (clearHistoryMessagesFinal != null) {
+                final boolean saveDeleted = AyuLightConfig.getSaveDeletedMessages();
                 for (int a = 0, size = clearHistoryMessagesFinal.size(); a < size; a++) {
                     long key = clearHistoryMessagesFinal.keyAt(a);
                     int id = clearHistoryMessagesFinal.valueAt(a);
                     long did = -key;
-                    getNotificationCenter().postNotificationName(NotificationCenter.historyCleared, did, id);
-                    ArrayList<MessageObject> objs = dialogMessage.get(did);
+                    if (!saveDeleted) {
+                        getNotificationCenter().postNotificationName(NotificationCenter.historyCleared, did, id);
+                    }
+                    ArrayList<MessageObject> objs = dialogMessage.get(key < 0 ? key : did);
                     if (objs != null) {
                         for (int i = 0; i < objs.size(); ++i) {
                             MessageObject obj = objs.get(i);
                             if (obj != null && obj.getId() <= id) {
                                 obj.deleted = true;
-                                break;
+                                if (!saveDeleted) {
+                                    break;
+                                }
                             }
                         }
                     }
+                }
+                if (saveDeleted) {
+                    getNotificationCenter().postNotificationName(AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED);
                 }
                 getNotificationsController().removeDeletedHisoryFromNotifications(clearHistoryMessagesFinal);
             }
@@ -21551,13 +21851,27 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         if (deletedMessages != null) {
-            for (int a = 0, size = deletedMessages.size(); a < size; a++) {
-                long key = deletedMessages.keyAt(a);
-                ArrayList<Integer> arrayList = deletedMessages.valueAt(a);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                    ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, arrayList, false, true, 0, 0);
-                    getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, arrayList, dialogIds);
-                });
+            if (AyuLightConfig.getSaveDeletedMessages()) {
+                for (int a = 0, size = deletedMessages.size(); a < size; a++) {
+                    long key = deletedMessages.keyAt(a);
+                    ArrayList<Integer> arrayList = deletedMessages.valueAt(a);
+                    if (key != 0 || arrayList == null || arrayList.isEmpty()) {
+                        continue;
+                    }
+                    final ArrayList<Integer> idsSnapshot = new ArrayList<>(arrayList);
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                        saveDeletedMessagesToAyuDb(getMessagesStorage().getDatabase(), idsSnapshot, 0);
+                    });
+                }
+            } else {
+                for (int a = 0, size = deletedMessages.size(); a < size; a++) {
+                    long key = deletedMessages.keyAt(a);
+                    ArrayList<Integer> arrayList = deletedMessages.valueAt(a);
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                        ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, arrayList, false, true, 0, 0);
+                        getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, arrayList, dialogIds);
+                    });
+                }
             }
         }
         if (deletedQuickReplyMessages != null) {
@@ -21579,13 +21893,62 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         if (clearHistoryMessages != null) {
-            for (int a = 0, size = clearHistoryMessages.size(); a < size; a++) {
-                long key = clearHistoryMessages.keyAt(a);
-                int id = clearHistoryMessages.valueAt(a);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                    ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, id, false, true);
-                    getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, new ArrayList<>(), dialogIds);
-                });
+            if (AyuLightConfig.getSaveDeletedMessages()) {
+                final AyuLightDatabase ayuDb = AyuLightDatabase.getInstance(currentAccount);
+                for (int a = 0, size = clearHistoryMessages.size(); a < size; a++) {
+                    long key = clearHistoryMessages.keyAt(a);
+                    int id = clearHistoryMessages.valueAt(a);
+                    long uid = key < 0 ? key : -key;
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                        org.telegram.SQLite.SQLiteDatabase db = getMessagesStorage().getDatabase();
+                        if (db == null) {
+                            return;
+                        }
+                        ArrayList<Integer> mids = new ArrayList<>();
+                        org.telegram.SQLite.SQLiteCursor cursor = null;
+                        try {
+                            cursor = db.queryFinalized("SELECT mid FROM messages_v2 WHERE uid = ? AND mid <= ? ORDER BY mid DESC LIMIT 25000", uid, id);
+                            while (cursor.next()) {
+                                int m = cursor.intValue(0);
+                                if (m > 0) {
+                                    mids.add(m);
+                                }
+                            }
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        } finally {
+                            if (cursor != null) {
+                                cursor.dispose();
+                            }
+                        }
+                        if (!mids.isEmpty()) {
+                            java.util.HashMap<Long, java.util.List<Integer>> batch = new java.util.HashMap<>();
+                            batch.put(uid, mids);
+                            ayuDb.markDeletedBatch(batch);
+                            AndroidUtilities.runOnUIThread(() -> {
+                                ArrayList<MessageObject> objs = dialogMessage.get(uid);
+                                if (objs != null) {
+                                    for (int i = 0; i < objs.size(); i++) {
+                                        MessageObject obj = objs.get(i);
+                                        if (obj != null && obj.getId() <= id && obj.getId() > 0) {
+                                            obj.deleted = true;
+                                        }
+                                    }
+                                }
+                                getNotificationCenter().postNotificationName(AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED);
+                            });
+                        }
+                    });
+                }
+            } else {
+                for (int a = 0, size = clearHistoryMessages.size(); a < size; a++) {
+                    long key = clearHistoryMessages.keyAt(a);
+                    int id = clearHistoryMessages.valueAt(a);
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                        ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, id, false, true);
+                        getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, new ArrayList<>(), dialogIds);
+                    });
+                }
             }
         }
         if (tasks != null) {
@@ -23231,8 +23594,11 @@ public class MessagesController extends BaseController implements NotificationCe
             if (type != 3 && user.bot) {
                 type = 1;
                 BaseFragment lastFragment = LaunchActivity.getLastFragment();
-                if (lastFragment.getLastStoryViewer() == null) {
+                if (lastFragment != null && lastFragment.getLastStoryViewer() == null) {
                     closeLast = true;
+                }
+                if (reason == null && BotPrivacyRouter.routeOpenBotChat(fragment, currentAccount, user, closeLast)) {
+                    return;
                 }
             }
         }

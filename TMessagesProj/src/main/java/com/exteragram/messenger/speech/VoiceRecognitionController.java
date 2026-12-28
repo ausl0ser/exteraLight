@@ -24,6 +24,7 @@ import com.exteragram.messenger.ai.network.GenerationCallback;
 import com.exteragram.messenger.speech.recognizers.VoskRecognizer;
 import com.exteragram.messenger.translator.TranslatorUtils;
 
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 
@@ -43,6 +44,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public class VoiceRecognitionController {
+    public static final String PROVIDER_AUTO = "auto";
+    public static final String PROVIDER_ANDROID_STT = AndroidSpeechRecognizerProvider.PROVIDER_KEY;
+    public static final String PROVIDER_VOSK = "vosk";
+
     private static final long INACTIVITY_THRESHOLD = 10 * 60 * 1000; // 10 minutes
     private static final int MAX_CACHED_RESULTS = 128;
 
@@ -94,15 +99,50 @@ public class VoiceRecognitionController {
                         Please process the following text in its original language:
                         """))
                 .build();
-        this.providers.put("vosk", new VoskRecognizer());
+        this.providers.put(PROVIDER_VOSK, new VoskRecognizer());
+        this.providers.put(PROVIDER_ANDROID_STT, new AndroidSpeechRecognizerProvider());
     }
 
     public static VoiceRecognitionController getInstance() {
         return SingletonHolder.INSTANCE;
     }
 
+    public static String resolvePreferredProviderKey() {
+        String pref = ExteraConfig.getRecognitionProvider();
+        if (PROVIDER_VOSK.equals(pref)) {
+            return PROVIDER_VOSK;
+        }
+        boolean androidSttAvailable = AndroidSpeechRecognizerProvider.isAvailable(ApplicationLoader.applicationContext);
+        if (PROVIDER_ANDROID_STT.equals(pref)) {
+            return androidSttAvailable ? PROVIDER_ANDROID_STT : PROVIDER_VOSK;
+        }
+        return androidSttAvailable ? PROVIDER_ANDROID_STT : PROVIDER_VOSK;
+    }
+
     public static boolean isCustomRecognitionEnabled() {
-        return !Objects.equals(ExteraConfig.getRecognitionLanguage(), "none");
+        if (!Objects.equals(ExteraConfig.getRecognitionLanguage(), "none")) {
+            return true;
+        }
+        if (PROVIDER_VOSK.equals(ExteraConfig.getRecognitionProvider())) {
+            return false;
+        }
+        return AndroidSpeechRecognizerProvider.isAvailable(ApplicationLoader.applicationContext);
+    }
+
+    public boolean hasDownloadedModel(String providerName, String language) {
+        if (TextUtils.isEmpty(language) || "none".equals(language)) {
+            return false;
+        }
+        try {
+            for (RecognitionModel model : listDownloadedModels(providerName)) {
+                if (language.equals(model.getLanguage())) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        return false;
     }
 
     private void scheduleUnloadCheck() {

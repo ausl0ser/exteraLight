@@ -67,6 +67,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private Drawable leftDrawable;
     private Drawable rightDrawable;
     private Drawable rightDrawable2;
+    private Drawable rightDrawable3;
     private Drawable replacedDrawable;
     private String replacedText;
     private int replacingDrawableTextIndex;
@@ -101,6 +102,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
     public int rightDrawableY;
     public int rightDrawable2X;
     public int rightDrawable2Y;
+    public int rightDrawable3X;
+    public int rightDrawable3Y;
     private boolean wasLayout;
 
     private boolean leftDrawableOutside, rightDrawableOutside;
@@ -132,6 +135,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private boolean rightDrawableHidden;
     private OnClickListener rightDrawableOnClickListener;
     private OnClickListener rightDrawable2OnClickListener;
+    private OnClickListener rightDrawable3OnClickListener;
     private boolean maybeClick;
     private float touchDownX, touchDownY;
 
@@ -325,6 +329,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
             int dw = (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale);
             size += dw + drawablePadding;
         }
+        if (rightDrawable3 != null) {
+            int dw = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+            size += dw + drawablePadding;
+        }
         return size;
     }
 
@@ -372,6 +380,9 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 if (rightDrawable2 != null && !rightDrawableOutside) {
                     rightDrawableWidth += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale);
                 }
+                if (rightDrawable3 != null && !rightDrawableOutside) {
+                    rightDrawableWidth += (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+                }
             }
             textDoesNotFit = textWidth + rightDrawableWidth > (width - paddingRight);
             checkUi_layerType();
@@ -410,6 +421,12 @@ public class SimpleTextView extends View implements Drawable.Callback {
                     if (rightDrawable2 != null && !rightDrawableOutside) {
                         rightDrawableWidth += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale);
                         width -= rightDrawableWidth;
+                        width -= drawablePadding;
+                    }
+                    if (rightDrawable3 != null && !rightDrawableOutside) {
+                        int dw3 = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+                        rightDrawableWidth += dw3;
+                        width -= dw3;
                         width -= drawablePadding;
                     }
                 }
@@ -522,7 +539,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             currentScrollDelay = SCROLL_DELAY_MS;
             checkUi_layerType();
         }
-        createLayout(width - getPaddingLeft() - getPaddingRight() - minusWidth - (leftDrawableOutside && leftDrawable != null ? leftDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0));
+        createLayout(width - getPaddingLeft() - getPaddingRight() - minusWidth - (leftDrawableOutside && leftDrawable != null ? leftDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable3 != null ? rightDrawable3.getIntrinsicWidth() + drawablePadding : 0));
 
         int finalHeight;
         if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
@@ -532,7 +549,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         }
         if (widthWrapContent) {
 //            textWidth = (int) Math.ceil(layout.getLineWidth(0));
-            width = Math.min(width, getPaddingLeft() + textWidth + getPaddingRight() + minusWidth + (leftDrawableOutside && leftDrawable != null ? leftDrawable.getIntrinsicWidth() + drawablePadding : 0) + (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) + (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0));
+            width = Math.min(width, getPaddingLeft() + textWidth + getPaddingRight() + minusWidth + (leftDrawableOutside && leftDrawable != null ? leftDrawable.getIntrinsicWidth() + drawablePadding : 0) + (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) + (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0) + (rightDrawableOutside && rightDrawable3 != null ? rightDrawable3.getIntrinsicWidth() + drawablePadding : 0));
             width = Math.max(width, 0);
         }
         setMeasuredDimension(width, finalHeight);
@@ -550,7 +567,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     }
 
     public int getTextWidth() {
-        return textWidth + (rightDrawableInside ? (rightDrawable != null ? (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) : 0) + (rightDrawable2 != null ? (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) : 0) : 0);
+        return textWidth + (rightDrawableInside ? (rightDrawable != null ? (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) : 0) + (rightDrawable2 != null ? (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) : 0) + (rightDrawable3 != null ? (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale) : 0) : 0);
     }
 
     public int getRightDrawableWidth() {
@@ -622,7 +639,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
 
     @Override
     protected boolean verifyDrawable(@NonNull Drawable who) {
-        return who == rightDrawable || who == rightDrawable2 || who == leftDrawable || super.verifyDrawable(who);
+        return who == rightDrawable || who == rightDrawable2 || who == rightDrawable3 || who == leftDrawable || super.verifyDrawable(who);
     }
 
     public void replaceTextWithDrawable(Drawable drawable, String replacedText) {
@@ -692,6 +709,27 @@ public class SimpleTextView extends View implements Drawable.Callback {
 
     public Drawable getRightDrawable2() {
         return rightDrawable2;
+    }
+
+    public boolean setRightDrawable3(Drawable drawable) {
+        if (rightDrawable3 == drawable) {
+            return false;
+        }
+        if (rightDrawable3 != null) {
+            rightDrawable3.setCallback(null);
+        }
+        rightDrawable3 = drawable;
+        if (drawable != null) {
+            drawable.setCallback(this);
+        }
+        if (!recreateLayoutMaybe()) {
+            invalidate();
+        }
+        return true;
+    }
+
+    public Drawable getRightDrawable3() {
+        return rightDrawable3;
     }
 
     public void setRightDrawableScale(float scale) {
@@ -820,6 +858,11 @@ public class SimpleTextView extends View implements Drawable.Callback {
                     width -= rightDrawableWidth;
                     width -= drawablePadding;
                 }
+                if (rightDrawable3 != null && !rightDrawableOutside) {
+                    rightDrawableWidth = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+                    width -= rightDrawableWidth;
+                    width -= drawablePadding;
+                }
             }
             if (replacedText != null && replacedDrawable != null) {
                 if ((replacingDrawableTextIndex = text.toString().indexOf(replacedText)) < 0) {
@@ -944,6 +987,32 @@ public class SimpleTextView extends View implements Drawable.Callback {
             rightDrawable2.draw(canvas);
             totalWidth += drawablePadding + dw;
         }
+        if (rightDrawable3 != null && !rightDrawableHidden && rightDrawableScale > 0 && !rightDrawableOutside && !rightDrawableInside) {
+            int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+            if (rightDrawable != null) {
+                x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+            }
+            if (rightDrawable2 != null) {
+                x += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+            }
+            if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL ||
+                    (gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
+                x += offsetX;
+            }
+            int dw = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+            int dh = (int) (rightDrawable3.getIntrinsicHeight() * rightDrawableScale);
+            int y;
+            if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
+                y = (getMeasuredHeight() - dh) / 2 + rightDrawableTopPadding;
+            } else {
+                y = getPaddingTop() + (textHeight - dh) / 2 + rightDrawableTopPadding;
+            }
+            rightDrawable3.setBounds(x, y, x + dw, y + dh);
+            rightDrawable3X = x + (dw >> 1);
+            rightDrawable3Y = y + (dh >> 1);
+            rightDrawable3.draw(canvas);
+            totalWidth += drawablePadding + dw;
+        }
         int nextScrollX = totalWidth + dp(DIST_BETWEEN_SCROLLING_TEXT);
 
         if (scrollingOffset != 0) {
@@ -994,6 +1063,29 @@ public class SimpleTextView extends View implements Drawable.Callback {
                     rightDrawable2Y = y + (dh >> 1);
                 }
                 rightDrawable2.draw(canvas);
+            }
+            if (rightDrawable3 != null && !rightDrawableOutside) {
+                int dw = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+                int dh = (int) (rightDrawable3.getIntrinsicHeight() * rightDrawableScale);
+                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset + nextScrollX;
+                if (rightDrawable != null) {
+                    x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+                }
+                if (rightDrawable2 != null) {
+                    x += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+                }
+                int y;
+                if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
+                    y = (getMeasuredHeight() - dh) / 2 + rightDrawableTopPadding;
+                } else {
+                    y = getPaddingTop() + (textHeight - dh) / 2 + rightDrawableTopPadding;
+                }
+                rightDrawable3.setBounds(x, y, x + dw, y + dh);
+                if (x < getMaxTextWidth()) {
+                    rightDrawable3X = x + (dw >> 1);
+                    rightDrawable3Y = y + (dh >> 1);
+                }
+                rightDrawable3.draw(canvas);
             }
         }
 
@@ -1093,6 +1185,32 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 rightDrawable2.draw(canvas);
                 totalWidth += drawablePadding + dw;
             }
+            if (rightDrawable3 != null && !rightDrawableHidden && rightDrawableScale > 0 && !rightDrawableOutside && rightDrawableInside) {
+                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+                if (rightDrawable != null) {
+                    x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+                }
+                if (rightDrawable2 != null) {
+                    x += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+                }
+                if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL ||
+                        (gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
+                    x += offsetX;
+                }
+                int dw = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+                int dh = (int) (rightDrawable3.getIntrinsicHeight() * rightDrawableScale);
+                int y;
+                if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
+                    y = (getMeasuredHeight() - dh) / 2 + rightDrawableTopPadding;
+                } else {
+                    y = getPaddingTop() + (textHeight - dh) / 2 + rightDrawableTopPadding;
+                }
+                rightDrawable3.setBounds(x, y, x + dw, y + dh);
+                rightDrawable3X = x + (dw >> 1);
+                rightDrawable3Y = y + (dh >> 1);
+                rightDrawable3.draw(canvas);
+                totalWidth += drawablePadding + dw;
+            }
             if (fade) {
                 if (scrollingOffset < dp(10)) {
                     fadePaint.setAlpha((int) (255 * (scrollingOffset / dp(10))));
@@ -1172,6 +1290,30 @@ public class SimpleTextView extends View implements Drawable.Callback {
             rightDrawable2Y = y + (dh >> 1);
             rightDrawable2.draw(canvas);
         }
+        if (rightDrawable3 != null && rightDrawableOutside) {
+            int x = Math.min(
+                    textOffsetX + textWidth + drawablePadding + (scrollingOffset == 0 ? -nextScrollX : (int) -scrollingOffset) + nextScrollX,
+                    getMaxTextWidth() - paddingRight + drawablePadding
+            );
+            if (rightDrawable != null) {
+                x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+            }
+            if (rightDrawable2 != null) {
+                x += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+            }
+            int dw = (int) (rightDrawable3.getIntrinsicWidth() * rightDrawableScale);
+            int dh = (int) (rightDrawable3.getIntrinsicHeight() * rightDrawableScale);
+            int y;
+            if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
+                y = (getMeasuredHeight() - dh) / 2 + rightDrawableTopPadding;
+            } else {
+                y = getPaddingTop() + (textHeight - dh) / 2 + rightDrawableTopPadding;
+            }
+            rightDrawable3.setBounds(x, y, x + dw, y + dh);
+            rightDrawable3X = x + (dw >> 1);
+            rightDrawable3Y = y + (dh >> 1);
+            rightDrawable3.draw(canvas);
+        }
     }
 
     public int getRightDrawableX() {
@@ -1183,20 +1325,21 @@ public class SimpleTextView extends View implements Drawable.Callback {
     }
 
     public int getMaxTextWidth() {
-        return getMeasuredWidth() - (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0);
+        return getMeasuredWidth() - (rightDrawableOutside && rightDrawable != null ? rightDrawable.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() + drawablePadding : 0) - (rightDrawableOutside && rightDrawable3 != null ? rightDrawable3.getIntrinsicWidth() + drawablePadding : 0);
     }
 
     public float getExactWidth() {
         return getPaint().measureText(getText().toString())
                 + getSideDrawablesSize()
-                - (leftDrawable != null || rightDrawable != null || rightDrawable2 != null ? drawablePadding : 0);
+                - (leftDrawable != null || rightDrawable != null || rightDrawable2 != null || rightDrawable3 != null ? drawablePadding : 0);
     }
 
     public float getExactWidthIncludeDrawables() {
         return getExactWidth()
             + (leftDrawable != null ? leftDrawable.getIntrinsicWidth() : 0)
             + (rightDrawable != null ? rightDrawable.getIntrinsicWidth() : 0)
-            + (rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() : 0);
+            + (rightDrawable2 != null ? rightDrawable2.getIntrinsicWidth() : 0)
+            + (rightDrawable3 != null ? rightDrawable3.getIntrinsicWidth() : 0);
     }
 
     private void drawLayout(Canvas canvas) {
@@ -1289,6 +1432,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
             invalidate(rightDrawable.getBounds());
         } else if (who == rightDrawable2) {
             invalidate(rightDrawable2.getBounds());
+        } else if (who == rightDrawable3) {
+            invalidate(rightDrawable3.getBounds());
         } else if (who == replacedDrawable) {
             invalidate(replacedDrawable.getBounds());
         }
@@ -1353,6 +1498,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
         rightDrawable2OnClickListener = onClickListener;
     }
 
+    public void setRightDrawable3OnClick(OnClickListener onClickListener) {
+        rightDrawable3OnClickListener = onClickListener;
+    }
+
     private boolean maybeClickDrawable1 = false;
     private float touchDownXDrawable1 = 0;
     private float touchDownYDrawable1 = 0;
@@ -1361,6 +1510,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private float touchDownXDrawable2 = 0;
     private float touchDownYDrawable2 = 0;
 
+    private boolean maybeClickDrawable3 = false;
+    private float touchDownXDrawable3 = 0;
+    private float touchDownYDrawable3 = 0;
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         boolean handled = false;
@@ -1368,13 +1521,19 @@ public class SimpleTextView extends View implements Drawable.Callback {
         if (rightDrawableOnClickListener != null && rightDrawable != null) {
             AndroidUtilities.rectTmp.set(rightDrawableX - dp(16), rightDrawableY - dp(16),
                     rightDrawableX + dp(16), rightDrawableY + dp(16));
-            handled |= handleDrawableTouch(event, rightDrawable, rightDrawableOnClickListener, true);
+            handled |= handleDrawableTouch(event, rightDrawable, rightDrawableOnClickListener, 1);
         }
 
         if (rightDrawable2OnClickListener != null && rightDrawable2 != null) {
             AndroidUtilities.rectTmp.set(rightDrawable2X - dp(16), rightDrawable2Y - dp(16),
                     rightDrawable2X + dp(16), rightDrawable2Y + dp(16));
-            handled |= handleDrawableTouch(event, rightDrawable2, rightDrawable2OnClickListener, false);
+            handled |= handleDrawableTouch(event, rightDrawable2, rightDrawable2OnClickListener, 2);
+        }
+
+        if (rightDrawable3OnClickListener != null && rightDrawable3 != null) {
+            AndroidUtilities.rectTmp.set(rightDrawable3X - dp(16), rightDrawable3Y - dp(16),
+                    rightDrawable3X + dp(16), rightDrawable3Y + dp(16));
+            handled |= handleDrawableTouch(event, rightDrawable3, rightDrawable3OnClickListener, 3);
         }
 
         return super.onTouchEvent(event) || handled;
@@ -1385,13 +1544,15 @@ public class SimpleTextView extends View implements Drawable.Callback {
             maybeClickDrawable1 = false;
         } else if (maybeClickDrawable2) {
             maybeClickDrawable2 = false;
+        } else if (maybeClickDrawable3) {
+            maybeClickDrawable3 = false;
         }
     };
 
-    private boolean handleDrawableTouch(MotionEvent event, Drawable drawable, OnClickListener listener, boolean isFirstDrawable) {
-        boolean maybeClick = isFirstDrawable ? maybeClickDrawable1 : maybeClickDrawable2;
-        float touchDownX = isFirstDrawable ? touchDownXDrawable1 : touchDownXDrawable2;
-        float touchDownY = isFirstDrawable ? touchDownYDrawable1 : touchDownYDrawable2;
+    private boolean handleDrawableTouch(MotionEvent event, Drawable drawable, OnClickListener listener, int drawableIndex) {
+        boolean maybeClick = drawableIndex == 1 ? maybeClickDrawable1 : (drawableIndex == 2 ? maybeClickDrawable2 : maybeClickDrawable3);
+        float touchDownX = drawableIndex == 1 ? touchDownXDrawable1 : (drawableIndex == 2 ? touchDownXDrawable2 : touchDownXDrawable3);
+        float touchDownY = drawableIndex == 1 ? touchDownYDrawable1 : (drawableIndex == 2 ? touchDownYDrawable2 : touchDownYDrawable3);
 
         if (event.getAction() == MotionEvent.ACTION_DOWN && AndroidUtilities.rectTmp.contains((int) event.getX(), (int) event.getY())) {
             maybeClick = true;
@@ -1426,14 +1587,18 @@ public class SimpleTextView extends View implements Drawable.Callback {
             getParent().requestDisallowInterceptTouchEvent(false);
         }
 
-        if (isFirstDrawable) {
+        if (drawableIndex == 1) {
             maybeClickDrawable1 = maybeClick;
             touchDownXDrawable1 = touchDownX;
             touchDownYDrawable1 = touchDownY;
-        } else {
+        } else if (drawableIndex == 2) {
             maybeClickDrawable2 = maybeClick;
             touchDownXDrawable2 = touchDownX;
             touchDownYDrawable2 = touchDownY;
+        } else {
+            maybeClickDrawable3 = maybeClick;
+            touchDownXDrawable3 = touchDownX;
+            touchDownYDrawable3 = touchDownY;
         }
 
         return maybeClick;

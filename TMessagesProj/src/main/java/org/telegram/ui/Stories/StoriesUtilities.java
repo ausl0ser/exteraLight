@@ -673,6 +673,26 @@ public class StoriesUtilities {
     }
 
     private static void drawCircleInternal(Canvas canvas, View view, AvatarStoryParams params, Paint paint, boolean isForum) {
+        int md3Shape = resolveMd3RingShape(params, isForum);
+        if (md3Shape != com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT) {
+            if (params.progressToArc == 0 && !shouldMorphMd3RingFromSquircle(params, md3Shape)) {
+                float cx = rectTmp.centerX();
+                float cy = rectTmp.centerY();
+                float r = Math.min(rectTmp.width(), rectTmp.height()) * 0.5f;
+                if (r > 0f) {
+                    canvas.save();
+                    canvas.translate(cx, cy);
+                    canvas.drawPath(
+                            com.exteragram.messenger.exteralight.Md3MorphMath.getSharedCenteredAvatarPath(md3Shape, r),
+                            paint
+                    );
+                    canvas.restore();
+                }
+            } else {
+                drawMd3RingSegmentExcluding(canvas, rectTmp, params, md3Shape, 0, 360, -params.progressToArc / 2f, params.progressToArc / 2f, paint);
+            }
+            return;
+        }
         if (isForum || ExteraConfig.getAvatarCorners() < 28) {
             float r = getRingCornerRadius(rectTmp, params, isForum);
             if (params.progressToArc == 0) {
@@ -713,6 +733,117 @@ public class StoriesUtilities {
     private static final PathMeasure forumRoundRectPathMeasure = new PathMeasure();
     private static final Path forumSegmentPath = new Path();
     private static final Path forumWrappedSegmentPath = new Path();
+    private static final float[] md3RingPos = new float[2];
+
+    private static int resolveMd3RingShape(AvatarStoryParams params, boolean isForum) {
+        if (isForum || !android.os.Looper.getMainLooper().isCurrentThread()) {
+            return com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT;
+        }
+        int mode = com.exteragram.messenger.exteralight.ExteraLightStyleConfig.getAvatarShapeMode();
+        if (mode == com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT) {
+            return com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT;
+        }
+        float avatarW = params != null ? params.originalAvatarRect.width() : 0f;
+        if (params != null && params.avatarRadius >= 0 && avatarW > 0f && params.avatarRadius < avatarW * 0.30f) {
+            return com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT;
+        }
+        if ((params == null || params.avatarRadius < 0) && ExteraConfig.getAvatarCorners() < 28) {
+            return com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT;
+        }
+        return mode;
+    }
+
+    private static boolean shouldMorphMd3RingFromSquircle(AvatarStoryParams params, int md3Shape) {
+        if (params == null || params.avatarRadius < 0) {
+            return false;
+        }
+        float avatarW = params.originalAvatarRect.width();
+        int target = com.exteragram.messenger.exteralight.Md3MorphMath.avatarModeToShape(md3Shape);
+        return avatarW > 0f
+                && params.avatarRadius < avatarW * 0.45f
+                && target != com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE;
+    }
+
+    private static void buildMd3RingPath(RectF rect, AvatarStoryParams params, int md3Shape, Path out) {
+        float cx = rect.centerX();
+        float cy = rect.centerY();
+        float r = Math.min(rect.width(), rect.height()) * 0.5f;
+        if (r <= 0f) {
+            out.rewind();
+            return;
+        }
+        if (shouldMorphMd3RingFromSquircle(params, md3Shape)) {
+            float avatarW = params.originalAvatarRect.width();
+            float t = Math.max(0f, Math.min(1f, (params.avatarRadius - avatarW * 0.30f) / (avatarW * 0.15f)));
+            int target = com.exteragram.messenger.exteralight.Md3MorphMath.avatarModeToShape(md3Shape);
+            com.exteragram.messenger.exteralight.Md3MorphMath.buildMorphedPath(
+                    out, cx, cy, r,
+                    com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE,
+                    target, t, 0f
+            );
+        } else {
+            com.exteragram.messenger.exteralight.Md3MorphMath.buildAvatarShapePath(out, cx, cy, r, md3Shape);
+        }
+    }
+
+    private static void drawMeasuredPathArc(Canvas canvas, float baseAngle, float length, float startAngle, float endAngle, Paint paint) {
+        float span = (endAngle - startAngle) / 360f;
+        if (span <= 0f) {
+            return;
+        }
+        if (span >= 1f) {
+            canvas.drawPath(forumRoundRectPath, paint);
+            return;
+        }
+        float from = (startAngle - baseAngle) / 360f;
+        from -= (float) Math.floor(from);
+        float to = from + span;
+        forumSegmentPath.reset();
+        forumRoundRectPathMeasure.getSegment(length * from, length * Math.min(to, 1f), forumSegmentPath, true);
+        if (to > 1f) {
+            forumWrappedSegmentPath.rewind();
+            forumRoundRectPathMeasure.getSegment(0f, length * (to - 1f), forumWrappedSegmentPath, true);
+            forumSegmentPath.addPath(forumWrappedSegmentPath);
+        }
+        canvas.drawPath(forumSegmentPath, paint);
+    }
+
+    private static void drawMd3RingSegmentExcluding(Canvas canvas, RectF rect, AvatarStoryParams params, int md3Shape, float startAngle, float endAngle, float excludeStartAngle, float excludeEndAngle, Paint paint) {
+        buildMd3RingPath(rect, params, md3Shape, forumRoundRectPath);
+        forumRoundRectPathMeasure.setPath(forumRoundRectPath, false);
+        float length = forumRoundRectPathMeasure.getLength();
+        if (length <= 0f) {
+            return;
+        }
+        forumRoundRectPathMeasure.getPosTan(0f, md3RingPos, null);
+        float baseAngle = (float) Math.toDegrees(Math.atan2(md3RingPos[1] - rect.centerY(), md3RingPos[0] - rect.centerX()));
+        float half = excludeEndAngle > excludeStartAngle ? (excludeEndAngle - excludeStartAngle) * 0.5f : 0f;
+        if (half <= 0.01f) {
+            drawMeasuredPathArc(canvas, baseAngle, length, startAngle, endAngle, paint);
+            return;
+        }
+        float mid = (excludeStartAngle + excludeEndAngle) * 0.5f;
+        while (mid < startAngle - 180f) {
+            mid += 360f;
+        }
+        while (mid > endAngle + 180f) {
+            mid -= 360f;
+        }
+        float from = mid - half;
+        float to = mid + half;
+        if (endAngle - startAngle >= 360f) {
+            drawMeasuredPathArc(canvas, baseAngle, length, to, from + 360f, paint);
+        } else if (to <= startAngle || from >= endAngle) {
+            drawMeasuredPathArc(canvas, baseAngle, length, startAngle, endAngle, paint);
+        } else {
+            if (from > startAngle) {
+                drawMeasuredPathArc(canvas, baseAngle, length, startAngle, from, paint);
+            }
+            if (to < endAngle) {
+                drawMeasuredPathArc(canvas, baseAngle, length, to, endAngle, paint);
+            }
+        }
+    }
 
     public static void drawRoundRectSegment(Canvas canvas, RectF rect, float radius, float startAngle, float endAngle, Paint paint) {
         float span = (endAngle - startAngle) / 360f;
@@ -852,7 +983,10 @@ public class StoriesUtilities {
                 excludeAndAngle = params.leftBottomAngleToExclude;
             }
         }
-        if (isForum || ExteraConfig.getAvatarCorners() < 28) {
+        int md3Shape = resolveMd3RingShape(params, isForum);
+        if (md3Shape != com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT) {
+            drawMd3RingSegmentExcluding(canvas, rectTmp, params, md3Shape, startAngle, endAngle, excludeStartAngle, excludeAndAngle, paint);
+        } else if (isForum || ExteraConfig.getAvatarCorners() < 28) {
             drawRoundRectSegmentExcluding(canvas, rectTmp, getRingCornerRadius(rectTmp, params, isForum), startAngle, endAngle, excludeStartAngle, excludeAndAngle, paint);
         } else {
             drawArcExcludeArc(canvas, rectTmp, paint, startAngle, endAngle, excludeStartAngle, excludeAndAngle);

@@ -152,6 +152,8 @@ import com.google.android.gms.tasks.Task;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraFontManager;
+import com.exteragram.messenger.exteralight.docviewer.ExteraDocumentViewerActivity;
 import com.exteragram.messenger.pdf.ui.PdfViewerActivity;
 import com.exteragram.messenger.proxy.ProxyController;
 import com.exteragram.messenger.utils.ui.FontUtils;
@@ -275,7 +277,7 @@ public class AndroidUtilities {
 
     public static Typeface bold() {
         if (mediumTypeface == null) {
-            if (SharedConfig.useSystemBoldFont && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (ExteraFontManager.getActiveFontId().isEmpty() && SharedConfig.useSystemBoldFont && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 mediumTypeface = FontUtils.getSystemTypeface(TYPEFACE_ROBOTO_MEDIUM);
             } else {
                 mediumTypeface = getTypeface(TYPEFACE_ROBOTO_MEDIUM);
@@ -2527,6 +2529,10 @@ public class AndroidUtilities {
     public static Typeface getTypeface(String assetPath) {
         return typefaceCache.computeIfAbsent(assetPath, path -> {
             try {
+                Typeface customTypeface = ExteraFontManager.getTypefaceForAsset(path);
+                if (customTypeface != null) {
+                    return customTypeface;
+                }
                 if (!ExteraConfig.getUseSystemFonts()) {
                     return FontUtils.getFontFromAssets(path);
                 }
@@ -2544,6 +2550,7 @@ public class AndroidUtilities {
             typefaceCache.clear();
             mediumTypeface = null;
         }
+        ExteraFontManager.clearVariantCache();
     }
 
     public static boolean isWaitingForSms() {
@@ -4333,6 +4340,8 @@ public class AndroidUtilities {
                     builder.setPositiveButton(getString(R.string.OK), null);
                     parentFragment.showDialog(builder.create());
                 }
+            } else if (parentFragment != null && ExteraDocumentViewerActivity.canOpen(message) && ExteraDocumentViewerActivity.open(parentFragment, message)) {
+                return;
             } else {
                 String realMimeType = null;
                 try {

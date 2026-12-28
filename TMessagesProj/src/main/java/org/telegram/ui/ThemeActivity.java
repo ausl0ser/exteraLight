@@ -82,6 +82,8 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.MonetAccentHelper;
+import com.exteragram.messenger.preferences.appearance.MonetPaletteSheet;
+import com.exteragram.messenger.utils.ui.MonetUtils;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeColors;
@@ -219,6 +221,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private int themeListRow2;
     private int browseThemesRow;
     private int themeAccentListRow;
+    private int monetPaletteRow;
     private int themeInfoRow;
     private int chatBlurRow;
     @Keep
@@ -680,6 +683,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         themeListRow2 = -1;
         browseThemesRow = -1;
         themeAccentListRow = -1;
+        monetPaletteRow = -1;
         themeInfoRow = -1;
         preferedHeaderRow = -1;
         automaticHeaderRow = -1;
@@ -769,6 +773,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             }
             if (hasThemeAccents) {
                 themeAccentListRow = rowCount++;
+                if (MonetUtils.isSupported()) {
+                    monetPaletteRow = rowCount++;
+                }
             }
             bubbleRadiusInfoRow = rowCount++;
 
@@ -865,6 +872,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
                 if (hasThemeAccents) {
                     themeAccentListRow = rowCount++;
+                    if (MonetUtils.isSupported()) {
+                        monetPaletteRow = rowCount++;
+                    }
                 }
                 themeInfoRow = rowCount++;
             }
@@ -1015,6 +1025,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         } else if (id == NotificationCenter.themeAccentListUpdated) {
             if (listAdapter != null && themeAccentListRow != -1) {
                 listAdapter.notifyItemChanged(themeAccentListRow, new Object());
+            }
+            if (listAdapter != null && monetPaletteRow != -1) {
+                listAdapter.notifyItemChanged(monetPaletteRow);
             }
         } else if (id == NotificationCenter.themeListUpdated) {
             updateRows(true);
@@ -1619,6 +1632,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 createNewTheme();
             } else if (position == editThemeRow) {
                 editTheme();
+            } else if (position == monetPaletteRow) {
+                Theme.ThemeInfo tInfo = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+                showDialog(new MonetPaletteSheet(ThemeActivity.this, tInfo, currentType == THEME_TYPE_NIGHT));
             } else if (position == stickersRow) {
                 presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null));
             } else if (position == liteModeRow) {
@@ -2530,6 +2546,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                                 Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, accent.id, view1);
                                 EmojiThemes.saveCustomTheme(currentTheme, accent.id);
                                 Theme.turnOffAutoNight(ThemeActivity.this);
+                            } else if (MonetAccentHelper.isMonetAccent(accent)) {
+                                showDialog(new MonetPaletteSheet(ThemeActivity.this, currentTheme, currentType == THEME_TYPE_NIGHT));
                             } else {
                                 presentFragment(new ThemePreviewActivity(currentTheme, false, ThemePreviewActivity.SCREEN_TYPE_ACCENT_COLOR, MonetAccentHelper.canEditAccent(accent), currentType == THEME_TYPE_NIGHT));
                             }
@@ -2612,6 +2630,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                             AlertDialog alertDialog = builder.create();
                             showDialog(alertDialog);
                             alertDialog.setItemColor(alertDialog.getItemsCount() - 1, Theme.getColor(Theme.key_text_RedBold), Theme.getColor(Theme.key_text_RedRegular));
+                            return true;
+                        } else if (MonetAccentHelper.isMonetAccent(accent)) {
+                            Theme.ThemeInfo tInfo = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+                            showDialog(new MonetPaletteSheet(ThemeActivity.this, tInfo, currentType == THEME_TYPE_NIGHT));
                             return true;
                         }
                         return false;
@@ -2879,6 +2901,18 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         cell.setSubtitle(null);
                         cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
                         cell.setTextAndIcon(getString(R.string.EditCurrentTheme), R.drawable.msg_theme, true);
+                    } else if (position == monetPaletteRow) {
+                        Theme.ThemeInfo tInfo = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+                        MonetUtils.CustomMonetPalette custom = MonetUtils.getCustomPalette(tInfo.getKey());
+                        String sub = custom != null
+                                ? "Выбрано: " + custom.getAccentToken() + (custom.getGradientToken() != null ? " + " + custom.getGradientToken() : "")
+                                : "Оттенки Material You · a1 / a2 / a3 / n1 / n2";
+                        cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
+                        cell.setTextAndIcon("Детальная палитра Monet", R.drawable.msg_colors, editThemeRow != -1 || createNewThemeRow != -1);
+                        cell.setSubtitle(sub);
+                        cell.heightDp = 58;
+                        cell.offsetFromImage = 64;
+                        cell.imageLeft = 20;
                     } else if (position == createNewThemeRow) {
                         cell.setSubtitle(null);
                         cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
@@ -2975,7 +3009,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             } else if (position == bubbleRadiusRow) {
                 return TYPE_BUBBLE_RADIUS;
             } else if (position == backgroundRow || position == editThemeRow || position == createNewThemeRow ||
-                        position == liteModeRow || position == stickersRow || position == browseThemesRow) {
+                        position == liteModeRow || position == stickersRow || position == browseThemesRow || position == monetPaletteRow) {
                 return TYPE_TEXT_PREFERENCE;
             } else if (position == swipeGestureRow) {
                 return TYPE_SWIPE_GESTURE;

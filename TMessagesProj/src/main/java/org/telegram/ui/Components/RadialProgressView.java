@@ -70,6 +70,20 @@ public class RadialProgressView extends View implements Theme.Colorable {
     private boolean noProgress = true;
     private final Theme.ResourcesProvider resourcesProvider;
 
+    private static final int[] MD3_LOADER_SHAPES = {
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_COOKIE_10,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_BURST_8,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_CLOVER_4,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_FLOWER_6,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SUNNY,
+            com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_PUFFY_DIAMOND
+    };
+    private android.graphics.Path md3LoaderPath;
+    private Paint md3LoaderPaint;
+    private long md3LoaderLastTime;
+    private float md3LoaderPhase;
+
     public RadialProgressView(Context context) {
         this(context, null);
     }
@@ -383,6 +397,54 @@ public class RadialProgressView extends View implements Theme.Colorable {
         }
     }
 
+    private boolean tryDrawMd3MorphLoader(Canvas canvas, float cx, float cy) {
+        if (currentStyle != STYLE_LEGACY || !noProgress || size < AndroidUtilities.dp(24)
+                || !com.exteragram.messenger.exteralight.ExteraLightStyleConfig.getMorphingLoadersEnabled()) {
+            return false;
+        }
+        boolean animEnabled = org.telegram.messenger.SharedConfig.animationsEnabled();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (animEnabled) {
+            if (md3LoaderLastTime != 0) {
+                long dt = Math.min(50L, Math.max(1L, now - md3LoaderLastTime));
+                md3LoaderPhase = (md3LoaderPhase + dt / 760f) % MD3_LOADER_SHAPES.length;
+            }
+            md3LoaderLastTime = now;
+        } else {
+            md3LoaderLastTime = 0L;
+        }
+        int count = MD3_LOADER_SHAPES.length;
+        int idx = ((int) Math.floor(md3LoaderPhase)) % count;
+        int nextIdx = (idx + 1) % count;
+        float rawT = md3LoaderPhase - (float) Math.floor(md3LoaderPhase);
+        float easeT = org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(Math.min(1f, rawT / 0.75f));
+        float r = size * 0.43f;
+        if (md3LoaderPath == null) {
+            md3LoaderPath = new android.graphics.Path();
+        }
+        if (md3LoaderPaint == null) {
+            md3LoaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            md3LoaderPaint.setStyle(Paint.Style.FILL);
+        }
+        md3LoaderPaint.setColor(progressPaint.getColor());
+        md3LoaderPaint.setAlpha(progressPaint.getAlpha());
+        com.exteragram.messenger.exteralight.Md3MorphMath.buildMorphedPath(
+                md3LoaderPath, 0f, 0f, r, MD3_LOADER_SHAPES[idx], MD3_LOADER_SHAPES[nextIdx], easeT, 0f
+        );
+        float rotDeg = animEnabled ? (md3LoaderPhase * (360f / count)) : 0f;
+        canvas.save();
+        canvas.translate(cx, cy);
+        if (rotDeg != 0f) {
+            canvas.rotate(rotDeg);
+        }
+        canvas.drawPath(md3LoaderPath, md3LoaderPaint);
+        canvas.restore();
+        if (animEnabled) {
+            postInvalidateOnAnimation();
+        }
+        return true;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (currentStyle != STYLE_LEGACY && m3Drawable != null) {
@@ -390,6 +452,9 @@ public class RadialProgressView extends View implements Theme.Colorable {
             int y = (getMeasuredHeight() - size) / 2;
             m3Drawable.setBounds(x, y, x + size, y + size);
             m3Drawable.draw(canvas);
+            return;
+        }
+        if (tryDrawMd3MorphLoader(canvas, getMeasuredWidth() / 2f, getMeasuredHeight() / 2f)) {
             return;
         }
         int x = (getMeasuredWidth() - size) / 2;
@@ -405,6 +470,9 @@ public class RadialProgressView extends View implements Theme.Colorable {
             int top = (int) (cy - size / 2f);
             m3Drawable.setBounds(left, top, left + size, top + size);
             m3Drawable.draw(canvas);
+            return;
+        }
+        if (tryDrawMd3MorphLoader(canvas, cx, cy)) {
             return;
         }
         cicleRect.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy +  size / 2f);
@@ -431,11 +499,15 @@ public class RadialProgressView extends View implements Theme.Colorable {
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
+        if (!isVisible) {
+            md3LoaderLastTime = 0L;
+        }
         setM3Visible(isVisible, false);
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        md3LoaderLastTime = 0L;
         setM3Visible(false, false);
         super.onDetachedFromWindow();
     }

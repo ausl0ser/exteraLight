@@ -191,6 +191,8 @@ def setup_hooks():
 
     SafeModeImporter._hooks = unhooks
 
+LAST_ERROR = None
+
 def __start__():
     try:
         _remove_safe_mode_importers()
@@ -199,6 +201,13 @@ def __start__():
             from org.telegram.messenger import BuildVars
             X.BUILD_VERSION = BuildVars.BUILD_VERSION
             setup_hooks()
+
+            try:
+                from extera_utils import audit_gate
+                audit_gate.install_audit_hook()
+            except Exception:
+                import traceback
+                sys.stderr.write("[Plugins-PySdk] Failed to install audit hook: " + traceback.format_exc() + "\n")
 
             if X.BUILD_VERSION >= 66999:
                 import elyxcore
@@ -210,7 +219,10 @@ def __start__():
         import traceback
         from com.exteragram.messenger.utils import AppUtils
 
-        AppUtils.log("[Plugins-PySdk] Failed to initialize sdk: " + traceback.format_exc())
+        err_msg = traceback.format_exc()
+        global LAST_ERROR
+        LAST_ERROR = err_msg
+        AppUtils.log("[Plugins-PySdk] Failed to initialize sdk: " + err_msg)
         return False
 
 

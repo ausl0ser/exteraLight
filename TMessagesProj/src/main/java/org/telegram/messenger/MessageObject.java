@@ -18,6 +18,8 @@ import static org.telegram.messenger.LocaleController.formatSpannable;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
+import com.exteragram.messenger.exteralight.inline.ExteraInlineHighlights;
+
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -2087,6 +2089,10 @@ public class MessageObject {
 
         currentAccount = accountNum;
         messageOwner = message;
+        if (message != null && message.id > 0 && com.exteragram.messenger.ayulight.AyuLightConfig.getSaveDeletedMessages()
+                && com.exteragram.messenger.ayulight.AyuLightDatabase.getInstance(accountNum).isDeleted(getDialogId(message), message.id)) {
+            deleted = true;
+        }
         replyMessageObject = replyToMessage;
         eventId = eid;
         wasUnread = !messageOwner.out && messageOwner.unread;
@@ -7968,6 +7974,8 @@ public class MessageObject {
             applyTimestampsHighlightForReplyMsg(caption);
             if (captionLinksHidden) {
                 removeLinks(caption);
+            } else {
+                ExteraInlineHighlights.apply(caption);
             }
         }
     }
@@ -8087,6 +8095,9 @@ public class MessageObject {
                     spannable.setSpan(url, start, end, 0);
                     totalCount++;
                 }
+            }
+            if (patternType == 0) {
+                ExteraInlineHighlights.apply(charSequence);
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -8940,6 +8951,7 @@ public class MessageObject {
             removeLinks(messageText);
             return false;
         }
+        ExteraInlineHighlights.apply(messageText);
         return hasUrls;
     }
 

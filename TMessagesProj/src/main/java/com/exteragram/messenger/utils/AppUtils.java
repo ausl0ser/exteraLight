@@ -311,6 +311,8 @@ public class AppUtils {
             builder.append("\nbased on @exteraGram");
         }
 
+        builder.insert(0, "exteraLight " + com.exteragram.messenger.exteralight.ExteraLightVersion.fullLabel() + "\n");
+
         return builder.toString();
     }
 

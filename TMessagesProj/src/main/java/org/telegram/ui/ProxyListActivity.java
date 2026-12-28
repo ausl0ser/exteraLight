@@ -101,6 +101,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private boolean useProxySettings;
 
     private int rowCount;
+    private int exteraBoxRow;
+    private int exteraBoxShadowRow;
     private int mainHeaderRow;
     @Keep
     private int useProxyRow;
@@ -485,11 +487,14 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         if (parentLayout != null && parentLayout.isLayersLayout()) {
             simpleActionBar.setOccupyStatusBar(false);
         }
+        simpleActionBar.createMenu().addItem(1001, R.drawable.msg_speed).setContentDescription("Monarch");
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
+                } else if (id == 1001) {
+                    presentFragment(new com.exteragram.messenger.exterabox.ServersPreferencesActivity());
                 }
             }
         });
@@ -577,7 +582,10 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         itemTouchHelper.attachToRecyclerView(listView);
         listView.setOnItemClickListener((view, position) -> {
             int actualPosition = getItemPosition(view, position);
-            if (actualPosition == useProxyRow) {
+            if (actualPosition == exteraBoxRow) {
+                presentFragment(new com.exteragram.messenger.exterabox.ServersPreferencesActivity());
+                return;
+            } else if (actualPosition == useProxyRow) {
                 if (ProxyController.getInstance().getCurrentProxy() == null) {
                     if (!proxyList.isEmpty()) {
                         ProxyController.getInstance().setCurrentProxy(proxyList.get(0));
@@ -1045,6 +1053,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
     private void updateRows(boolean notify) {
         rowCount = 0;
+        exteraBoxRow = rowCount++;
+        exteraBoxShadowRow = rowCount++;
         useProxyRow = rowCount++;
         useProxyShadowRow = rowCount++;
         mainHeaderRow = rowCount++;
@@ -1306,7 +1316,16 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     TextSettingsCell textCell = (TextSettingsCell) holder.itemView;
                     ThemeBind.textColor(textCell.getTextView(), Theme.key_windowBackgroundWhiteBlackText);
                     textCell.setBetterLayout(position == proxyDisableRow);
-                    if (position == proxyAddRow) {
+                    if (position == exteraBoxRow) {
+                        com.exteragram.messenger.exterabox.ExteraBoxController ctrl = com.exteragram.messenger.exterabox.ExteraBoxController.getInstance();
+                        if (!ctrl.isLoaded()) {
+                            ctrl.preloadAsync();
+                        }
+                        boolean active = ctrl.isEnabledFast() && ctrl.isRunning();
+                        String selName = ctrl.getSelectedNodeNameFast();
+                        String val = active ? (selName != null ? selName : "Включен") : "Выключен";
+                        textCell.setTextAndValue("Monarch (встроенный прокси)", val, false);
+                    } else if (position == proxyAddRow) {
                         textCell.setText(getString(R.string.AddProxy), deleteAllRow != -1);
                     } else if (position == deleteAllRow) {
                         ThemeBind.textColor(textCell.getTextView(), Theme.key_text_RedRegular);
@@ -1437,7 +1456,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int position = holder.getAdapterPosition();
-            return position == useProxyRow || position == proxyDisableRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
+            return position == exteraBoxRow || position == useProxyRow || position == proxyDisableRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
         }
 
         @Override
@@ -1487,7 +1506,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         @Override
         public long getItemId(int position) {
             // Random stable ids, could be anything non-repeating
-            if (position == useProxyShadowRow) {
+            if (position == exteraBoxRow) {
+                return -101;
+            } else if (position == exteraBoxShadowRow) {
+                return -102;
+            } else if (position == useProxyShadowRow) {
                 return -1;
             } else if (position == proxyShadowRow) {
                 return -2;
@@ -1520,9 +1543,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
         @Override
         public int getItemViewType(int position) {
-            if (position == useProxyShadowRow || position == proxyDisableShadowRow || position == proxyShadowRow) {
+            if (position == exteraBoxShadowRow || position == useProxyShadowRow || position == proxyDisableShadowRow || position == proxyShadowRow) {
                 return VIEW_TYPE_SHADOW;
-            } else if (position == proxyAddRow || position == deleteAllRow || position == proxyDisableRow) {
+            } else if (position == exteraBoxRow || position == proxyAddRow || position == deleteAllRow || position == proxyDisableRow) {
                 return VIEW_TYPE_TEXT_SETTING;
             } else if (position == useProxyRow) {
                 return VIEW_TYPE_PROXY_MAIN_CHECK;

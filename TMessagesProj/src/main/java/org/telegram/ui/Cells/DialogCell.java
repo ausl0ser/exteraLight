@@ -151,6 +151,8 @@ import java.util.Stack;
 
 import com.exteragram.messenger.AvatarCornerType;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 import com.exteragram.messenger.badges.BadgesController;
 import com.exteragram.messenger.utils.text.LocaleUtils;
 
@@ -582,6 +584,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     public boolean useForceThreeLines;
     public boolean useSeparator;
+    private int modularPos = -1;
+
+    public int getModularPos() {
+        return modularPos;
+    }
+
+    public void setModularPos(int pos) {
+        this.modularPos = pos;
+    }
     public boolean fullSeparator;
     public boolean fullSeparator2;
 
@@ -1088,7 +1099,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         int height;
         if (isForumCell() && !isTransitionSupport && !collapsed) {
             height = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 86 : 91);
-            if (useSeparator) {
+            if (useSeparator && !(ModularSectionsConfig.getApplyDialogs() && modularPos >= 0)) {
                 height += 1;
             }
             if (hasTags()) {
@@ -1323,9 +1334,24 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (isTransitionSupport) {
             return;
         }
+        final int targetAvatarStart;
+        final int targetMessagePaddingStart;
+        if (ModularSectionsConfig.getApplyDialogs() && drawAvatar && !isTopic && !inPreviewMode) {
+            targetAvatarStart = ModularSectionsRenderer.getDialogAvatarStartOffset();
+            targetMessagePaddingStart = ModularSectionsRenderer.getDialogMessagePaddingStart();
+        } else {
+            targetAvatarStart = 11;
+            targetMessagePaddingStart = 72;
+        }
+        final boolean modularOffsetsChanged = avatarStart != targetAvatarStart || messagePaddingStart != targetMessagePaddingStart;
+        avatarStart = targetAvatarStart;
+        messagePaddingStart = targetMessagePaddingStart;
+        if (ModularSectionsConfig.getApplyDialogs() && modularPos >= 0) {
+            useSeparator = false;
+        }
         if (isDialogCell) {
             boolean needUpdate = updateHelper.update();
-            if (!needUpdate && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
+            if (!needUpdate && !modularOffsetsChanged && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
                 return;
             }
         }
@@ -1587,8 +1613,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             drawBadge = true;
                             nameLayoutEllipsizeByGradient = true;
                             emojiStatus.center = LocaleController.isRTL;
-                            emojiStatus.set(badge.getDocumentId(), false);
-                            emojiStatus.setParticles(true, false);
+                            BadgesController.applyBadgeToDrawable(emojiStatus, badge, false);
                         } else {
                             drawVerified = !forbidVerified && chat.verified;
                             drawBotVerified = !forbidVerified && chat.bot_verification_icon != 0;
@@ -1622,8 +1647,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             } else {
                                 if (canShowBadge) {
                                     drawBadge = true;
-                                    emojiStatus.set(badge.getDocumentId(), false);
-                                    emojiStatus.setParticles(true, false);
+                                    BadgesController.applyBadgeToDrawable(emojiStatus, badge, false);
                                 } else {
                                     nameLayoutEllipsizeByGradient = true;
                                     emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, false);
@@ -1632,10 +1656,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             }
                         } else if (canShowBadge) {
                             drawBadge = true;
-                            emojiStatus.set(badge.getDocumentId(), false);
-                            emojiStatus.setParticles(true, false);
+                            BadgesController.applyBadgeToDrawable(emojiStatus, badge, false);
                         }
-                        if (secondaryBadge != null && canShowBadge && rightStatusOccupied) {
+                        if (secondaryBadge != null && canShowBadge && (rightStatusOccupied || BadgesController.INSTANCE.getDualSecondaryBadge(user) != null)) {
                             dialogBotVerificationIcon = secondaryBadge.getDocumentId();
                             dialogBotVerificationIsBadge = true;
                             drawBotVerified = true;
@@ -3633,10 +3656,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(user.emoji_status), animated);
                                 rightStatusOccupied = true;
                             } else if (badge != null && canShowBadge) {
-                                emojiStatus.set(badge.getDocumentId(), animated);
-                                emojiStatus.setParticles(true, animated);
+                                BadgesController.applyBadgeToDrawable(emojiStatus, badge, animated);
                             }
-                            if (secondaryBadge != null && canShowBadge && rightStatusOccupied) {
+                            if (secondaryBadge != null && canShowBadge && (rightStatusOccupied || BadgesController.INSTANCE.getDualSecondaryBadge(user) != null)) {
                                 dialogBotVerificationIcon = secondaryBadge.getDocumentId();
                                 dialogBotVerificationIsBadge = true;
                             } else {
@@ -3658,8 +3680,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(chat.emoji_status), animated);
                         } else if (badge != null && !isTopic) {
                             nameLayoutEllipsizeByGradient = true;
-                            emojiStatus.set(badge.getDocumentId(), animated);
-                            emojiStatus.setParticles(true, animated);
+                            BadgesController.applyBadgeToDrawable(emojiStatus, badge, animated);
                         } else {
                             nameLayoutEllipsizeByGradient = true;
                             emojiStatus.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
@@ -4212,7 +4233,16 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             float tx = getMeasuredWidth() + translationX;
             if (currentRevealProgress < 1.0f) {
                 Theme.dialogs_pinnedPaint.setColor(backgroundColor);
-                canvas.drawRect(tx - dp(8), 0, getMeasuredWidth(), getMeasuredHeight(), Theme.dialogs_pinnedPaint);
+                int swipeClipSave = ModularSectionsConfig.getApplyDialogs()
+                        ? ModularSectionsRenderer.clipDialogSwipeRect(canvas, this, translateY)
+                        : -1;
+                try {
+                    canvas.drawRect(tx - dp(8), 0, getMeasuredWidth(), getMeasuredHeight(), Theme.dialogs_pinnedPaint);
+                } finally {
+                    if (swipeClipSave >= 0) {
+                        canvas.restoreToCount(swipeClipSave);
+                    }
+                }
                 if (currentRevealProgress == 0) {
                     if (Theme.dialogs_archiveDrawableRecolored) {
                         Theme.dialogs_archiveDrawable.setLayerColor("Arrow", Theme.getNonAnimatedColor(Theme.key_chats_archiveBackground));
@@ -4235,11 +4265,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
             if (currentRevealProgress > 0.0f) {
                 canvas.save();
-                canvas.clipRect(tx - dp(8), 0, getMeasuredWidth(), getMeasuredHeight());
-                Theme.dialogs_pinnedPaint.setColor(revealBackgroundColor);
+                int revealClipSave = ModularSectionsConfig.getApplyDialogs()
+                        ? ModularSectionsRenderer.clipDialogSwipeRect(canvas, this, translateY)
+                        : -1;
+                try {
+                    canvas.clipRect(tx - dp(8), 0, getMeasuredWidth(), getMeasuredHeight());
+                    Theme.dialogs_pinnedPaint.setColor(revealBackgroundColor);
 
-                float rad = (float) Math.sqrt(drawableCx * drawableCx + (drawableCy - getMeasuredHeight()) * (drawableCy - getMeasuredHeight()));
-                canvas.drawCircle(drawableCx, drawableCy, rad * AndroidUtilities.accelerateInterpolator.getInterpolation(currentRevealProgress), Theme.dialogs_pinnedPaint);
+                    float rad = (float) Math.sqrt(drawableCx * drawableCx + (drawableCy - getMeasuredHeight()) * (drawableCy - getMeasuredHeight()));
+                    canvas.drawCircle(drawableCx, drawableCy, rad * AndroidUtilities.accelerateInterpolator.getInterpolation(currentRevealProgress), Theme.dialogs_pinnedPaint);
+                } finally {
+                    if (revealClipSave >= 0) {
+                        canvas.restoreToCount(revealClipSave);
+                    }
+                }
                 canvas.restore();
 
                 if (!Theme.dialogs_archiveDrawableRecolored) {
@@ -5031,8 +5070,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 bubbleClip.setBounds((int) storyParams.originalAvatarRect.centerX(), (int) storyParams.originalAvatarRect.centerY(), (int) (storyParams.originalAvatarRect.width() / 2));
                 canvas.save();
                 canvas.clipPath(bubbleClip);
+                avatarImage.setAllowAvatarShape(false);
                 avatarImage.setImageCoords(storyParams.originalAvatarRect);
                 avatarImage.draw(canvas);
+                avatarImage.setAllowAvatarShape(true);
                 canvas.restore();
             } else if (drawCommunityAvatar) {
                 DrawableUtils.setBounds(avatarImage,

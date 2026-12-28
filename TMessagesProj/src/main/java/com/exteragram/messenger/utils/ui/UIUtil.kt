@@ -119,6 +119,16 @@ object UIUtil {
     }
 
     @JvmStatic
+    fun clearScaleStateListAnimator(view: View) {
+        scaleAnimatorRelayoutListeners.remove(view)?.let(view::removeOnLayoutChangeListener)
+        view.stateListAnimator?.jumpToCurrentState()
+        view.stateListAnimator = null
+        view.jumpDrawablesToCurrentState()
+        view.scaleX = 1f
+        view.scaleY = 1f
+    }
+
+    @JvmStatic
     fun getFabSquareCornerRadiusDp(size: Int): Float =
         ceil(FAB_SQUARE_CORNER_RADIUS_FACTOR * size / FAB_SIZE_DEFAULT.toFloat())
 

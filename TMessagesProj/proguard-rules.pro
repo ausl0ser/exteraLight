@@ -63,6 +63,22 @@
 -keep class com.exteragram.messenger.adblock.interop.** { *; }
 -keep class com.exteragram.messenger.adblock.data.** { *; }
 
+# ExteraBox (LightBox Rust JNI) & Gson model classes
+-keep class com.exteragram.messenger.exterabox.LightBoxNative { *; }
+-keep class com.exteragram.messenger.exterabox.ExteraBoxState { *; }
+-keep class com.exteragram.messenger.exterabox.ServerNode { *; }
+-keep class com.exteragram.messenger.exterabox.SubscriptionItem { *; }
+-keep class com.exteragram.messenger.exterabox.ExteraBoxController$GoParsedNode { *; }
+-keep class com.exteragram.messenger.exterabox.ExteraBoxController$ProxySnapshot { *; }
+-keep class com.exteragram.messenger.exterabox.ClientSpoofPreset { *; }
+-keep class com.exteragram.messenger.exteralight.badges.ExtraBadgeRecord { *; }
+-keep class com.exteragram.messenger.exteralight.badges.ExtraBadgesPersistedState { *; }
+-keep class com.exteragram.messenger.exterabox.Exterabox { *; }
+-keep class com.exteragram.messenger.exterabox.Exterabox$* { *; }
+-keep class com.exteragram.messenger.exterabox.ExteraBoxTileService { *; }
+-keep class com.exteragram.messenger.ayulight.AyuGhostTileService { *; }
+-keep class com.exteragram.messenger.exteralight.ExteraLightMediaListenerService { *; }
+
 -keep,allowobfuscation,allowshrinking interface retrofit2.Call
 -keep,allowobfuscation,allowshrinking class retrofit2.Response
 -keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation

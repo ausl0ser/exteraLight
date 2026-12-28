@@ -22,16 +22,23 @@ import android.view.View;
 
 import androidx.annotation.Keep;
 import androidx.core.graphics.ColorUtils;
+import androidx.dynamicanimation.animation.SpringAnimation;
 
 import org.telegram.messenger.AndroidUtilities;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.Md3MorphMath;
+import com.exteragram.messenger.utils.ui.material.Material3Tokens;
 import org.telegram.messenger.GenericProvider;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
 
 public class CheckBoxBase {
 
     private View parentView;
+    private Path md3CheckPath;
+    private float md3LastProgress = -1f, md3LastHalf, md3LastRad;
     public Rect bounds = new Rect();
     private RectF rect = new RectF();
 
@@ -74,6 +81,7 @@ public class CheckBoxBase {
     private boolean forbidden;
     private float progress;
     private ObjectAnimator checkAnimator;
+    private SpringAnimation checkSpringAnimator;
 
     private boolean isChecked;
 
@@ -155,6 +163,14 @@ public class CheckBoxBase {
 
     public void onDetachedFromWindow() {
         attachedToWindow = false;
+        boolean wasAnimating = isCheckAnimating();
+        cancelCheckAnimator();
+        if (wasAnimating) {
+            setProgress(isChecked ? 1.0f : 0.0f);
+            if (!isChecked) {
+                checkedText = null;
+            }
+        }
     }
 
     public void setBounds(int x, int y, int width, int height) {
@@ -273,10 +289,38 @@ public class CheckBoxBase {
             checkAnimator.cancel();
             checkAnimator = null;
         }
+        if (checkSpringAnimator != null) {
+            checkSpringAnimator.cancel();
+        }
+    }
+
+    private boolean isCheckAnimating() {
+        return checkAnimator != null || (checkSpringAnimator != null && checkSpringAnimator.isRunning());
     }
 
     public long animationDuration = 200;
     private void animateToCheckedState(boolean newCheckedState) {
+        cancelCheckAnimator();
+        if (ExteraLightStyleConfig.getMorphingCheckboxesEnabled()
+                && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()
+                && animationDuration == 200) {
+            if (checkSpringAnimator == null) {
+                checkSpringAnimator = Material3Tokens.createSpring(
+                        Material3Tokens.FAST_SPATIAL_DAMPING,
+                        Material3Tokens.FAST_SPATIAL_STIFFNESS,
+                        Material3Tokens.MIN_VISIBLE_CHANGE,
+                        this::setProgress
+                );
+                checkSpringAnimator.addEndListener((animation, canceled, value, velocity) -> {
+                    if (!canceled && !isChecked) {
+                        checkedText = null;
+                        invalidate();
+                    }
+                });
+            }
+            Material3Tokens.animate(checkSpringAnimator, progress, newCheckedState ? 1f : 0f);
+            return;
+        }
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
         checkAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -356,7 +400,7 @@ public class CheckBoxBase {
         String newText = null;
         if (num >= 0) {
             newText = "" + (num + 1);
-        } else if (checkAnimator != null) {
+        } else if (isCheckAnimating()) {
             newText = checkedText;
         }
 
@@ -405,7 +449,8 @@ public class CheckBoxBase {
         }
 
         float progress = forbidden ? 1f : this.progress;
-        float roundProgress = progress >= 0.5f ? 1.0f : progress / 0.5f;
+        float clampedProgress = Utilities.clamp01(progress);
+        float roundProgress = clampedProgress >= 0.5f ? 1.0f : clampedProgress / 0.5f;
 
         int cx = bounds.centerX();
         int cy = bounds.centerY();
@@ -431,7 +476,7 @@ public class CheckBoxBase {
                     backgroundPaint.setColor(getThemedColor(checkColorKey));
                 }
             } else {
-                backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0x00ffffff, getThemedColor(background2ColorKey >= 0 ? background2ColorKey : checkColorKey), progress, backgroundAlpha));
+                backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0x00ffffff, getThemedColor(background2ColorKey >= 0 ? background2ColorKey : checkColorKey), clampedProgress, backgroundAlpha));
             }
         } else {
             if (drawUnchecked) {
@@ -439,12 +484,12 @@ public class CheckBoxBase {
                 if (backgroundType == 8) {
                     backgroundPaint.setColor(getThemedColor(background2ColorKey));
                 } else {
-                    backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0xffffffff, getThemedColor(checkColorKey), progress, backgroundAlpha));
+                    backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0xffffffff, getThemedColor(checkColorKey), clampedProgress, backgroundAlpha));
                 }
             } else if (backgroundColor != 0) {
                 backgroundPaint.setColor(0);
             } else {
-                backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0x00ffffff, getThemedColor(background2ColorKey >= 0 ? background2ColorKey : checkColorKey), progress, backgroundAlpha));
+                backgroundPaint.setColor(AndroidUtilities.getOffsetColor(0x00ffffff, getThemedColor(background2ColorKey >= 0 ? background2ColorKey : checkColorKey), clampedProgress, backgroundAlpha));
             }
         }
 
@@ -491,13 +536,13 @@ public class CheckBoxBase {
                 int sweepAngle;
                 if (backgroundType == 6) {
                     startAngle = 0;
-                    sweepAngle = (int) (-360 * progress);
+                    sweepAngle = (int) (-360 * clampedProgress);
                 } else if (backgroundType == 1) {
                     startAngle = -90;
-                    sweepAngle = (int) (-360 * progress);
+                    sweepAngle = (int) (-360 * clampedProgress);
                 } else {
                     startAngle = 90;
-                    sweepAngle = (int) (360 * progress);
+                    sweepAngle = (int) (360 * clampedProgress);
                     if (LocaleController.isRTL) {
                         sweepAngle = -sweepAngle;
                     }
@@ -507,19 +552,19 @@ public class CheckBoxBase {
                     int color = getThemedColor(strokeBackgroundKey);
                     int alpha = Color.alpha(color);
                     backgroundPaint.setColor(color);
-                    backgroundPaint.setAlpha((int) (alpha * progress));
+                    backgroundPaint.setAlpha((int) (alpha * clampedProgress));
                     canvas.drawArc(rect, startAngle, sweepAngle, false, backgroundPaint);
                     color = getThemedColor(Theme.key_chat_attachPhotoBackground);
                     alpha = Color.alpha(color);
                     backgroundPaint.setColor(color);
-                    backgroundPaint.setAlpha((int) (alpha * progress));
+                    backgroundPaint.setAlpha((int) (alpha * clampedProgress));
                 }
                 canvas.drawArc(rect, startAngle, sweepAngle, false, backgroundPaint);
             }
         }
 
         if (roundProgress > 0) {
-            float checkProgress = progress < 0.5f ? 0.0f : (progress - 0.5f) / 0.5f;
+            float checkProgress = progress < 0.5f ? 0.0f : Math.min((progress - 0.5f) / 0.5f, 1.15f);
 
             if (backgroundType == 9) {
                 paint.setColor(getThemedColor(background2ColorKey));
@@ -572,10 +617,40 @@ public class CheckBoxBase {
                     }
                 } else {
                     rad -= dp(0.5f);
-                    canvas.drawCircle(sizeHalf, sizeHalf, rad, circlePaint);
-                    final float r = rad * (1.0f - roundProgress);
-                    if (needSaveLayer && r > 0) {
-                        canvas.drawCircle(sizeHalf, sizeHalf, r, Theme.PAINT_CLEAR);
+                    if (ExteraLightStyleConfig.getMorphingCheckboxesEnabled() && roundProgress > 0.001f && rad > dp(4)) {
+                        if (md3CheckPath == null) {
+                            md3CheckPath = new Path();
+                            md3LastProgress = -1f;
+                        }
+                        if (md3LastProgress != roundProgress || md3LastHalf != sizeHalf || md3LastRad != rad) {
+                            Md3MorphMath.buildMorphedPath(
+                                    md3CheckPath,
+                                    sizeHalf,
+                                    sizeHalf,
+                                    rad,
+                                    Md3MorphMath.SHAPE_CIRCLE,
+                                    Md3MorphMath.SHAPE_BURST_8,
+                                    roundProgress,
+                                    roundProgress * 15f
+                            );
+                            md3LastProgress = roundProgress;
+                            md3LastHalf = sizeHalf;
+                            md3LastRad = rad;
+                        }
+                        canvas.drawPath(md3CheckPath, circlePaint);
+                        if (needSaveLayer && roundProgress < 1f) {
+                            float scale = 1.0f - roundProgress;
+                            canvas.save();
+                            canvas.scale(scale, scale, sizeHalf, sizeHalf);
+                            canvas.drawPath(md3CheckPath, Theme.PAINT_CLEAR);
+                            canvas.restore();
+                        }
+                    } else {
+                        canvas.drawCircle(sizeHalf, sizeHalf, rad, circlePaint);
+                        final float r = rad * (1.0f - roundProgress);
+                        if (needSaveLayer && r > 0) {
+                            canvas.drawCircle(sizeHalf, sizeHalf, r, Theme.PAINT_CLEAR);
+                        }
                     }
                 }
                 canvas.restoreToCount(restoreCount);

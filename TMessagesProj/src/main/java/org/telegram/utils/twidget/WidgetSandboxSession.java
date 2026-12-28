@@ -287,7 +287,7 @@ public final class WidgetSandboxSession {
      * switch is on. Background thread.
      */
     public static void prewarmEngine(Context context) {
-        if (!WidgetEngine.isolated || disabledByConfig()) return;
+        if (!WidgetEngine.isolated || !WidgetEngine.isAutoPrewarmAllowed() || disabledByConfig()) return;
         String buildType = org.telegram.messenger.BuildConfig.BUILD_TYPE;
         if (buildType.equals("nonMinifiedRelease") || buildType.startsWith("benchmark")) return;
         android.app.ActivityManager activityManager = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);

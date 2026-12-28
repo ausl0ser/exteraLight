@@ -49,8 +49,7 @@ public class StatusBadgeComponent {
             statusDrawable.set(DialogObject.getEmojiStatusDocumentId(user.emoji_status), animated);
             statusDrawable.setColor(colorFilter);
         } else if (badge != null) {
-            statusDrawable.set(badge.getDocumentId(), animated);
-            statusDrawable.setColor(colorFilter);
+            BadgesController.applyBadgeToDrawable(statusDrawable, badge, animated, colorFilter);
         } else if (user != null && user.premium) {
             statusDrawable.set(PremiumGradient.getInstance().premiumStarDrawableMini, animated);
             statusDrawable.setColor(colorFilter);

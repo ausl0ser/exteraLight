@@ -17,6 +17,7 @@ import android.animation.ObjectAnimator;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -30,6 +31,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.RoundRectShape;
 import android.os.Build;
@@ -57,6 +59,8 @@ import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.m3e.ExteraM3Palette;
 import com.exteragram.messenger.security.SensitiveRequestConfirmation;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -290,10 +294,76 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         return false; // Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LaunchActivity.systemBlurEnabled;
     }
 
+    private boolean positiveButtonRed;
+    private int positiveButtonM3BgColor;
+    private int positiveButtonM3FgColor;
+    private boolean applyingPositiveButtonM3Style;
+
+    private boolean isM3ExpressiveDialog() {
+        return ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled() && progressViewStyle != ALERT_TYPE_SPINNER;
+    }
+
+    private int resolveDialogBackgroundColor() {
+        if (isM3ExpressiveDialog() && backgroundColorKey == Theme.key_dialogBackground && !notDrawBackgroundOnTopView) {
+            return ExteraM3Palette.surfaceContainerHigh(resourcesProvider);
+        }
+        return getThemedColor(backgroundColorKey);
+    }
+
+    private Drawable createM3PositivePillDrawable(int bgColor, int fgColor) {
+        GradientDrawable fill = new GradientDrawable();
+        fill.setShape(GradientDrawable.RECTANGLE);
+        fill.setCornerRadius(dp(20));
+        fill.setColor(bgColor);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.RECTANGLE);
+        mask.setCornerRadius(dp(20));
+        mask.setColor(0xFFFFFFFF);
+
+        int rippleColor = ColorUtils.setAlphaComponent(fgColor, 0x24);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), fill, mask);
+    }
+
+    private void applyPositiveButtonM3Style(boolean force) {
+        if (!isM3ExpressiveDialog()) {
+            return;
+        }
+        View btn = getButton(Dialog.BUTTON_POSITIVE);
+        if (!(btn instanceof TextViewWithLoading)) {
+            return;
+        }
+        TextViewWithLoading tv = (TextViewWithLoading) btn;
+        final int bgColor = positiveButtonRed
+                ? ExteraM3Palette.errorContainer(resourcesProvider)
+                : ExteraM3Palette.primaryContainer(resourcesProvider);
+        final int fgColor = positiveButtonRed
+                ? ExteraM3Palette.onErrorContainer(resourcesProvider)
+                : ExteraM3Palette.onPrimaryContainer(resourcesProvider);
+        if (!force && bgColor == positiveButtonM3BgColor && fgColor == positiveButtonM3FgColor && tv.getCurrentTextColor() == fgColor) {
+            return;
+        }
+        positiveButtonM3BgColor = bgColor;
+        positiveButtonM3FgColor = fgColor;
+        ThemeBind.clear(tv);
+        applyingPositiveButtonM3Style = true;
+        try {
+            tv.setTextColor(fgColor);
+            tv.setBackground(createM3PositivePillDrawable(bgColor, fgColor));
+        } finally {
+            applyingPositiveButtonM3Style = false;
+        }
+    }
+
     public void redPositive() {
         TextView button = (TextView) getButton(DialogInterface.BUTTON_POSITIVE);
         if (button != null) {
-            ThemeBind.textColor(button, Theme.key_text_RedBold, themedColors);
+            if (isM3ExpressiveDialog()) {
+                positiveButtonRed = true;
+                applyPositiveButtonM3Style(true);
+            } else {
+                ThemeBind.textColor(button, Theme.key_text_RedBold, themedColors);
+            }
         }
     }
 
@@ -365,7 +435,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         this.resourcesProvider = resourcesProvider;
 
         progressViewStyle = progressStyle;
-        backgroundColor = getThemedColor(backgroundColorKey = Theme.key_dialogBackground);
+        backgroundColorKey = Theme.key_dialogBackground;
+        backgroundColor = resolveDialogBackgroundColor();
         final boolean isDark = AndroidUtilities.computePerceivedBrightness(backgroundColor) < 0.721f;
         blurredNativeBackground = supportsNativeBlur() && progressViewStyle == ALERT_TYPE_MESSAGE;
         blurredBackground = (blurredNativeBackground || !supportsNativeBlur() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) && isDark;
@@ -651,7 +722,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                             (getHeight() + h) / 2f
                     );
                 } else {
-                    r = dp(20);
+                    r = dp(isM3ExpressiveDialog() ? 28 : 20);
                     AndroidUtilities.rectTmp.set(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
                 }
 
@@ -760,7 +831,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         try {
             updateTopAnimationLayerColors();
             if (backgroundColorKey >= 0) {
-                final int color = getThemedColor(backgroundColorKey);
+                final int color = resolveDialogBackgroundColor();
                 if (color != backgroundColor) {
                     backgroundColor = color;
                     if (shadowDrawable != null) {
@@ -774,6 +845,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
                 }
             }
+            applyPositiveButtonM3Style(false);
             if (lineProgressView != null) {
                 lineProgressView.setProgressColor(getThemedColor(Theme.key_dialogLineProgress));
                 lineProgressView.setBackColor(getThemedColor(Theme.key_dialogLineProgressBackground));
@@ -824,7 +896,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 containerView.setPadding(0, 0, 0, 0);
                 containerView.setBackground(shadowDrawable);
 
-                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(20)));
+                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(isM3ExpressiveDialog() ? 28 : 20)));
                 containerView.setClipToOutline(true);
 
                 drawBackground = false;
@@ -1077,6 +1149,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
         }
         if (hasButtons) {
+            final boolean m3eButtons = isM3ExpressiveDialog();
             if (!verticalButtons) {
                 int buttonsWidth = 0;
                 TextPaint paint = new TextPaint();
@@ -1084,19 +1157,19 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 paint.setTypeface(AndroidUtilities.bold());
                 if (positiveButtonText != null) {
                     if (buttonsWidth > 0) buttonsWidth += dp(8);
-                    buttonsWidth += paint.measureText(positiveButtonText, 0, positiveButtonText.length()) + dp(12 + 12);
+                    buttonsWidth += paint.measureText(positiveButtonText, 0, positiveButtonText.length()) + (m3eButtons ? dp(18 + 18) : dp(12 + 12));
                 }
                 if (negativeButtonText != null) {
                     if (buttonsWidth > 0) buttonsWidth += dp(8);
-                    buttonsWidth += paint.measureText(negativeButtonText, 0, negativeButtonText.length()) + dp(12 + 12);
+                    buttonsWidth += paint.measureText(negativeButtonText, 0, negativeButtonText.length()) + (m3eButtons ? dp(14 + 14) : dp(12 + 12));
                 }
                 if (negative2ButtonText != null) {
                     if (buttonsWidth > 0) buttonsWidth += dp(8);
-                    buttonsWidth += paint.measureText(negative2ButtonText, 0, negative2ButtonText.length()) + dp(12 + 12);
+                    buttonsWidth += paint.measureText(negative2ButtonText, 0, negative2ButtonText.length()) + (m3eButtons ? dp(14 + 14) : dp(12 + 12));
                 }
                 if (neutralButtonText != null) {
                     if (buttonsWidth > 0) buttonsWidth += dp(8);
-                    buttonsWidth += paint.measureText(neutralButtonText, 0, neutralButtonText.length()) + dp(12 + 12);
+                    buttonsWidth += paint.measureText(neutralButtonText, 0, neutralButtonText.length()) + (m3eButtons ? dp(14 + 14) : dp(12 + 12));
                 }
                 if (buttonsWidth > AndroidUtilities.displaySize.x - dp(64)) {
                     if (twoRowsButtonsWhenNeeded
@@ -1266,23 +1339,48 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
                     @Override
                     public void setTextColor(int color) {
+                        if (isM3ExpressiveDialog() && !applyingPositiveButtonM3Style) {
+                            if (color == getThemedColor(Theme.key_text_RedBold)) {
+                                positiveButtonRed = true;
+                                applyPositiveButtonM3Style(true);
+                                return;
+                            }
+                            if (color == getThemedColor(dialogButtonColorKey)) {
+                                positiveButtonRed = false;
+                                applyPositiveButtonM3Style(true);
+                                return;
+                            }
+                            super.setTextColor(color);
+                            setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                            return;
+                        }
                         super.setTextColor(color);
-                        setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                        if (!isM3ExpressiveDialog()) {
+                            setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                        }
                     }
                 };
                 textView.setMinWidth(dp(64));
+                textView.setMinimumHeight(dp(40));
                 textView.setTag(Dialog.BUTTON_POSITIVE);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                ThemeBind.textColor(textView, dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
                 textView.setText(positiveButtonText);
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                textView.setPadding(m3eButtons ? dp(18) : dp(12), 0, m3eButtons ? dp(18) : dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
                     buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                }
+                if (m3eButtons) {
+                    applyPositiveButtonM3Style(true);
+                } else {
+                    ThemeBind.textColor(textView, dialogButtonColorKey, themedColors);
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                }
+                if (ExteraLightStyleConfig.getTactilePressEnabled()) {
+                    ScaleStateListAnimator.apply(textView, 0.045f, 1.5f);
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1319,11 +1417,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setSingleLine(true);
                 textView.setText(negativeButtonText.toString());
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                textView.setPadding(m3eButtons ? dp(14) : dp(12), 0, m3eButtons ? dp(14) : dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
                     buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                }
+                if (ExteraLightStyleConfig.getTactilePressEnabled()) {
+                    ScaleStateListAnimator.apply(textView, 0.045f, 1.5f);
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1360,11 +1461,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setSingleLine(true);
                 textView.setText(neutralButtonText.toString());
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                textView.setPadding(m3eButtons ? dp(14) : dp(12), 0, m3eButtons ? dp(14) : dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
                     buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.LEFT));
+                }
+                if (ExteraLightStyleConfig.getTactilePressEnabled()) {
+                    ScaleStateListAnimator.apply(textView, 0.045f, 1.5f);
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1401,11 +1505,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setSingleLine(true);
                 textView.setText(negative2ButtonText.toString());
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                textView.setPadding(m3eButtons ? dp(14) : dp(12), 0, m3eButtons ? dp(14) : dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
                     buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                }
+                if (ExteraLightStyleConfig.getTactilePressEnabled()) {
+                    ScaleStateListAnimator.apply(textView, 0.045f, 1.5f);
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1920,7 +2027,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     public void makeRed(int btn) {
         TextView button = (TextView) getButton(btn);
         if (button != null) {
-            ThemeBind.textColor(button, Theme.key_text_RedBold, themedColors);
+            if (btn == DialogInterface.BUTTON_POSITIVE && isM3ExpressiveDialog()) {
+                positiveButtonRed = true;
+                applyPositiveButtonM3Style(true);
+            } else {
+                ThemeBind.textColor(button, Theme.key_text_RedBold, themedColors);
+            }
         }
     }
 
@@ -2152,9 +2264,15 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             alertDialog.show();
             for (int i = 0; i < red.length; i++) {
                 if (!red[i]) continue;
-                TextView button = (TextView) alertDialog.getButton(-(i + 1));
+                final int which = -(i + 1);
+                TextView button = (TextView) alertDialog.getButton(which);
                 if (button != null) {
-                    ThemeBind.textColor(button, Theme.key_text_RedBold, alertDialog.themedColors);
+                    if (which == DialogInterface.BUTTON_POSITIVE && alertDialog.isM3ExpressiveDialog()) {
+                        alertDialog.positiveButtonRed = true;
+                        alertDialog.applyPositiveButtonM3Style(true);
+                    } else {
+                        ThemeBind.textColor(button, Theme.key_text_RedBold, alertDialog.themedColors);
+                    }
                 }
             }
             return alertDialog;
@@ -2186,6 +2304,15 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         public void notDrawBackgroundOnTopView(boolean b) {
             alertDialog.notDrawBackgroundOnTopView = b;
             alertDialog.blurredBackground = false;
+            if (alertDialog.backgroundColorKey >= 0) {
+                alertDialog.backgroundColor = alertDialog.resolveDialogBackgroundColor();
+                if (alertDialog.shadowDrawable != null) {
+                    alertDialog.shadowDrawable.setColorFilter(new PorterDuffColorFilter(alertDialog.backgroundColor, PorterDuff.Mode.MULTIPLY));
+                }
+                if (alertDialog.containerView != null) {
+                    alertDialog.containerView.invalidate();
+                }
+            }
         }
 
         public void setButtonsVertical(boolean vertical) {

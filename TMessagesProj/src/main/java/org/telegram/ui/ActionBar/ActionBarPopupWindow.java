@@ -18,6 +18,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -40,6 +41,8 @@ import androidx.annotation.Keep;
 import androidx.annotation.Nullable;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.m3e.ExteraM3Palette;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
@@ -55,6 +58,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.stream.IntStream;
 
 public class ActionBarPopupWindow extends PopupWindow {
@@ -98,7 +102,7 @@ public class ActionBarPopupWindow extends PopupWindow {
         void onDispatchKeyEvent(KeyEvent keyEvent);
     }
 
-    public static class ActionBarPopupWindowLayout extends FrameLayout {
+    public static class ActionBarPopupWindowLayout extends FrameLayout implements Theme.Colorable {
         public final static int FLAG_USE_SWIPEBACK = 1;
         public final static int FLAG_SHOWN_FROM_BOTTOM = 2;
         public final static int FLAG_DONT_USE_SCROLLVIEW = 4;
@@ -133,6 +137,11 @@ public class ActionBarPopupWindow extends PopupWindow {
         private int backgroundColor = Color.WHITE;
         protected Drawable backgroundDrawable;
         private BlurredBackgroundDrawableViewFactory glassBackgroundFactory;
+        private boolean usesDefaultPopupBackground;
+        private boolean usesThemedBackgroundColor;
+        private Paint m3PopupFillPaint;
+        private Paint m3PopupStrokePaint;
+        private Paint m3PopupShadowPaint;
 
         private boolean fitItems;
         private final Theme.ResourcesProvider resourcesProvider;
@@ -166,6 +175,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
             if (resId != 0) {
                 backgroundDrawable = getResources().getDrawable(resId).mutate();
+                usesDefaultPopupBackground = (resId == R.drawable.popup_fixed_alert2);
                 setPadding(dp(8), dp(8), dp(8), dp(8));
             }
             if (backgroundDrawable != null) {
@@ -323,8 +333,38 @@ public class ActionBarPopupWindow extends PopupWindow {
         }
 
         public void setBackgroundColor(int color) {
-            if (backgroundColor != color && backgroundDrawable != null) {
-                backgroundDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor = color, PorterDuff.Mode.MULTIPLY));
+            if (backgroundDrawable == null) {
+                return;
+            }
+            final int themedBg = Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
+            final boolean isDefaultThemeColor = color == themedBg;
+            usesThemedBackgroundColor = isDefaultThemeColor;
+            final int resolvedColor = (isDefaultThemeColor && usesDefaultPopupBackground && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled())
+                    ? ExteraM3Palette.surfaceContainerHigh(resourcesProvider)
+                    : color;
+            if (backgroundColor != resolvedColor) {
+                backgroundDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor = resolvedColor, PorterDuff.Mode.MULTIPLY));
+                invalidate();
+            }
+        }
+
+        @Override
+        public void updateColors() {
+            if (usesThemedBackgroundColor && backgroundDrawable != null) {
+                final int resolvedColor = (usesDefaultPopupBackground && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled())
+                        ? ExteraM3Palette.surfaceContainerHigh(resourcesProvider)
+                        : Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
+                if (backgroundColor != resolvedColor) {
+                    backgroundDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor = resolvedColor, PorterDuff.Mode.MULTIPLY));
+                    invalidate();
+                }
+            }
+        }
+
+        @Override
+        public void addColorKeys(HashSet<Integer> colors) {
+            if (usesThemedBackgroundColor) {
+                colors.add(Theme.key_actionBarDefaultSubmenuBackground);
             }
         }
 
@@ -412,6 +452,8 @@ public class ActionBarPopupWindow extends PopupWindow {
         public void setBackgroundDrawable(Drawable drawable) {
             backgroundColor = Color.WHITE;
             backgroundDrawable = drawable;
+            usesDefaultPopupBackground = false;
+            usesThemedBackgroundColor = false;
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
             } else {
@@ -580,7 +622,50 @@ public class ActionBarPopupWindow extends PopupWindow {
                         AndroidUtilities.lerp(rect, AndroidUtilities.rectTmp2, reactionsEnterProgress, AndroidUtilities.rectTmp2);
                     }
                     backgroundDrawable.setBounds(AndroidUtilities.rectTmp2);
-                    backgroundDrawable.draw(canvas);
+                    final boolean drawM3Popup = usesDefaultPopupBackground && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled();
+                    if (drawM3Popup) {
+                        if (m3PopupFillPaint == null) {
+                            m3PopupFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                            m3PopupStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                            m3PopupStrokePaint.setStyle(Paint.Style.STROKE);
+                            m3PopupStrokePaint.setStrokeWidth(Math.max(1f, AndroidUtilities.density * 0.5f));
+                            m3PopupShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        }
+                        final float inset = dp(8);
+                        final float left = AndroidUtilities.rectTmp2.left + inset;
+                        final float top = AndroidUtilities.rectTmp2.top + inset;
+                        final float right = AndroidUtilities.rectTmp2.right - inset;
+                        final float bottom = AndroidUtilities.rectTmp2.bottom - inset;
+                        if (right > left && bottom > top) {
+                            final float rad = Math.min(dp(16), Math.min(right - left, bottom - top) * 0.5f);
+                            final int effectiveAlpha = applyAlpha ? backAlpha : 255;
+                            final float alphaFactor = effectiveAlpha / 255f;
+                            final boolean isDark = AndroidUtilities.computePerceivedBrightness(backgroundColor) < 0.5f;
+
+                            // Ambient + key elevation shadows matching popup_fixed_alert2 inset without 6dp 9-patch corners
+                            final int outerShadowAlpha = (int) ((isDark ? 0x26 : 0x0E) * alphaFactor);
+                            final int keyShadowAlpha = (int) ((isDark ? 0x3D : 0x18) * alphaFactor);
+                            m3PopupShadowPaint.setColor(Color.argb(outerShadowAlpha, 0, 0, 0));
+                            AndroidUtilities.rectTmp.set(left - dp(3), top - dp(1), right + dp(3), bottom + dp(5));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, rad + dp(3), rad + dp(3), m3PopupShadowPaint);
+
+                            m3PopupShadowPaint.setColor(Color.argb(keyShadowAlpha, 0, 0, 0));
+                            AndroidUtilities.rectTmp.set(left - dp(1), top, right + dp(1), bottom + dp(2.5f));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, rad + dp(1), rad + dp(1), m3PopupShadowPaint);
+
+                            AndroidUtilities.rectTmp.set(left, top, right, bottom);
+                            m3PopupFillPaint.setColor(backgroundColor);
+                            m3PopupFillPaint.setAlpha((int) (Color.alpha(backgroundColor) * alphaFactor));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, rad, rad, m3PopupFillPaint);
+
+                            final int strokeColor = ExteraM3Palette.outlineVariant(resourcesProvider);
+                            m3PopupStrokePaint.setColor(strokeColor);
+                            m3PopupStrokePaint.setAlpha((int) ((isDark ? 0x66 : 0x40) * alphaFactor));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, rad, rad, m3PopupStrokePaint);
+                        }
+                    } else {
+                        backgroundDrawable.draw(canvas);
+                    }
                     if (clipChildren) {
                         AndroidUtilities.rectTmp2.left += bgPaddings.left;
                         AndroidUtilities.rectTmp2.top += bgPaddings.top;
@@ -597,7 +682,8 @@ public class ActionBarPopupWindow extends PopupWindow {
                         } else {
                             path.rewind();
                         }
-                        path.addRoundRect(AndroidUtilities.rectTmp, dp(12), dp(12), Path.Direction.CW);
+                        final float gapRad = dp(drawM3Popup ? 16 : 12);
+                        path.addRoundRect(AndroidUtilities.rectTmp, gapRad, gapRad, Path.Direction.CW);
                         canvas.clipPath(path);
                         for (int i = 0; i < linearLayout.getChildCount(); i++) {
                             if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
@@ -654,9 +740,12 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public void setupRadialSelectors(int color) {
             int count = linearLayout.getChildCount();
+            final boolean m3e = ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled();
+            final int outerRad = m3e ? 16 : 10;
+            final int innerRad = m3e ? 4 : 0;
             for (int a = 0; a < count; a++) {
                 View child = linearLayout.getChildAt(a);
-                child.setBackground(Theme.createRadSelectorDrawable(color, a == 0 ? 10 : 0, a == count - 1 ? 10 : 0));
+                child.setBackground(Theme.createRadSelectorDrawable(color, a == 0 ? outerRad : innerRad, a == count - 1 ? outerRad : innerRad));
             }
         }
 
@@ -725,6 +814,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
 
             boolean prevGap = false;
+            final boolean m3e = ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled();
             for (int a = 0; a < count; a++) {
                 View child = linearLayout.getChildAt(a);
                 if (child.getVisibility() != View.VISIBLE) {
@@ -732,7 +822,8 @@ public class ActionBarPopupWindow extends PopupWindow {
                 }
                 Object tag = child.getTag(R.id.object_tag);
                 if (child instanceof ActionBarMenuSubItem) {
-                    ((ActionBarMenuSubItem) child).updateSelectorBackground(child == firstVisible || prevGap, child == lastVisible);
+                    final ActionBarMenuSubItem subItem = (ActionBarMenuSubItem) child;
+                    subItem.updateSelectorBackground(child == firstVisible || prevGap, child == lastVisible, m3e ? 16 : subItem.selectorRad);
                 }
                 if (tag != null) {
                     prevGap = true;

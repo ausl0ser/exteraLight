@@ -33,6 +33,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager.widget.ViewPager;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
@@ -592,6 +594,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             }
             itemInternals = newItems;
             result.dispatchUpdatesTo(this);
+            restyleVisibleModularCells();
         } else {
             Utilities.searchQueue.postRunnable(() -> {
                 DiffUtil.DiffResult result = DiffUtil.calculateDiff(callback);
@@ -605,6 +608,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     }
                     itemInternals = newItems;
                     result.dispatchUpdatesTo(this);
+                    restyleVisibleModularCells();
                     if (updateListPending) {
                         updateListPending = false;
                         updateList(saveScrollPosition);
@@ -941,6 +945,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
                 cell.setDialog(customDialog);
                 cell.checkHeight();
+                applyModularStyleToCell(cell, i);
                 break;
             }
             case VIEW_TYPE_DIALOG_COMMUNITY: {
@@ -957,6 +962,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     cell.setCustomMessageWithoutRebuild(getString(R.string.Bot));
                     cell.setDialog(user.id, null, 0, false, false);
                 }
+                applyModularStyleToCell(cell, i);
                 break;
             }
             case VIEW_TYPE_DIALOG: {
@@ -1064,6 +1070,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         cell.collapsed = collapsedView;
                         cell.requestLayout();
                     }
+                    applyModularStyleToCell(cell, i);
                     if (preloader != null && i < 10) {
                         preloader.add(dialog.id);
                     }
@@ -1244,6 +1251,86 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public void setForceUpdatingContacts(boolean forceUpdatingContacts) {
         this.forceUpdatingContacts = forceUpdatingContacts;
+    }
+
+    public int getModularSectionType(int position) {
+        if (dialogsType == DialogsActivity.DIALOGS_TYPE_ADD_USERS_TO
+                || dialogsType == DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
+            return ModularSectionsRenderer.SECTION_INVALID;
+        }
+        if (position < 0 || position >= itemInternals.size()) {
+            return ModularSectionsRenderer.SECTION_INVALID;
+        }
+        ItemInternal item = itemInternals.get(position);
+        if (item.viewType != VIEW_TYPE_DIALOG
+                && item.viewType != VIEW_TYPE_DIALOG_COMMUNITY
+                && item.viewType != VIEW_TYPE_FORWARD_TO_STORIES_CELL) {
+            return ModularSectionsRenderer.SECTION_INVALID;
+        }
+        if (item.isFolder) {
+            return ModularSectionsRenderer.SECTION_ARCHIVE;
+        }
+        if (ModularSectionsConfig.getSeparatePinned() && item.pinned) {
+            return ModularSectionsRenderer.SECTION_PINNED;
+        }
+        return ModularSectionsRenderer.SECTION_NORMAL;
+    }
+
+    public int getModularPositionType(int position, boolean hasHiddenArchive) {
+        int section = getModularSectionType(position);
+        if (section == ModularSectionsRenderer.SECTION_INVALID) {
+            return -1;
+        }
+        boolean isFirst = position == 0
+                || (position == 1 && hasHiddenArchive && getModularSectionType(0) == ModularSectionsRenderer.SECTION_ARCHIVE)
+                || getModularSectionType(position - 1) != section;
+        boolean isLast = position == itemInternals.size() - 1
+                || getModularSectionType(position + 1) != section;
+        if (isFirst && isLast) {
+            return ModularSectionsRenderer.POS_SINGLE;
+        } else if (isFirst) {
+            return ModularSectionsRenderer.POS_TOP;
+        } else if (isLast) {
+            return ModularSectionsRenderer.POS_BOTTOM;
+        }
+        return ModularSectionsRenderer.POS_MIDDLE;
+    }
+
+    private void applyModularStyleToCell(DialogCell cell, int position) {
+        if (!ModularSectionsConfig.getApplyDialogs()) {
+            ModularSectionsRenderer.clearDialogCellStyle(cell);
+            return;
+        }
+        boolean hasHiddenArchive = parentFragment != null
+                && dialogsType == DialogsActivity.DIALOGS_TYPE_DEFAULT
+                && parentFragment.hasHiddenArchive()
+                && SharedConfig.archiveHidden;
+        int pos = getModularPositionType(position, hasHiddenArchive);
+        if (pos >= 0) {
+            ModularSectionsRenderer.styleDialogCell(cell, pos, parentFragment != null ? parentFragment.getResourceProvider() : null);
+        } else {
+            ModularSectionsRenderer.clearDialogCellStyle(cell);
+        }
+    }
+
+    private void restyleVisibleModularCells() {
+        if (!ModularSectionsConfig.getApplyDialogs() || recyclerListView == null) {
+            return;
+        }
+        int childCount = recyclerListView.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            View child = recyclerListView.getChildAt(i);
+            if (!(child instanceof DialogCell)) {
+                continue;
+            }
+            int adapterPos = recyclerListView.getChildAdapterPosition(child);
+            if (adapterPos == RecyclerView.NO_POSITION) {
+                continue;
+            }
+            DialogCell cell = (DialogCell) child;
+            applyModularStyleToCell(cell, adapterPos);
+            cell.invalidate();
+        }
     }
 
     @Override

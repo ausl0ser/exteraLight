@@ -637,6 +637,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
         };
         seekBarView.setLineWidth(4);
+        seekBarView.setWavyMode(true);
         seekBarView.setDelegate(new SeekBarView.SeekBarViewDelegate() {
             @Override
             public void onSeekBarDrag(boolean stop, float progress) {
@@ -2241,6 +2242,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 lastTime = newTime;
                 timeTextView.setText(AndroidUtilities.formatShortDuration(newTime));
             }
+            seekBarView.setWavyPlaying(!MediaController.getInstance().isMessagePaused());
             seekBarView.updateTimestamps(messageObject, null);
         }
     }
@@ -2324,9 +2326,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (MediaController.getInstance().isMessagePaused()) {
                 playPauseDrawable.setPause(false);
                 playButton.setContentDescription(LocaleController.getString(R.string.AccActionPlay));
+                if (seekBarView != null) {
+                    seekBarView.setWavyPlaying(false);
+                }
             } else {
                 playPauseDrawable.setPause(true);
                 playButton.setContentDescription(LocaleController.getString(R.string.AccActionPause));
+                if (seekBarView != null) {
+                    seekBarView.setWavyPlaying(true);
+                }
             }
             String title = messageObject.getMusicTitle();
             String author = messageObject.getMusicAuthor();

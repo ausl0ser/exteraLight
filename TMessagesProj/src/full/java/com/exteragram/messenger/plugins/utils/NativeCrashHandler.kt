@@ -22,6 +22,7 @@ import java.io.File
 
 object NativeCrashHandler {
     private const val CRASH_FLAG_FILENAME = "native_crash.flag"
+    const val KEY_NATIVE_CRASH_DETECTED = "native_crash_detected"
 
     @JvmStatic
     external fun init(flagPath: String)
@@ -35,7 +36,10 @@ object NativeCrashHandler {
                 "plugin_settings",
                 Activity.MODE_PRIVATE
             )
-            preferences.edit { putBoolean("had_crash", true) }
+            preferences.edit {
+                putBoolean("had_crash", true)
+                putBoolean(KEY_NATIVE_CRASH_DETECTED, true)
+            }
             flagFile.delete()
         }
     }

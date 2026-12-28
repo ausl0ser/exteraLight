@@ -77,17 +77,33 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_aesIgeEncryption(JNIEnv *en
 }
 
 JNIEXPORT void Java_org_telegram_messenger_Utilities_aesIgeEncryptionByteArray(JNIEnv *env, jclass class, jbyteArray buffer, jbyteArray key, jbyteArray iv, jboolean encrypt, jint offset, jint length) {
+    jsize bufferLength = (*env)->GetArrayLength(env, buffer);
+    if (offset < 0 || length < 0 || (jlong) offset + (jlong) length > bufferLength) {
+        return;
+    }
     unsigned char *bufferBuff = (unsigned char *) (*env)->GetByteArrayElements(env, buffer, NULL);
     unsigned char *keyBuff = (unsigned char *) (*env)->GetByteArrayElements(env, key, NULL);
     unsigned char *ivBuff = (unsigned char *) (*env)->GetByteArrayElements(env, iv, NULL);
+    if (bufferBuff == NULL || keyBuff == NULL || ivBuff == NULL) {
+        if (keyBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, key, keyBuff, JNI_ABORT);
+        }
+        if (ivBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, iv, ivBuff, JNI_ABORT);
+        }
+        if (bufferBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, buffer, bufferBuff, JNI_ABORT);
+        }
+        return;
+    }
 
     AES_KEY akey;
     if (!encrypt) {
         AES_set_decrypt_key(keyBuff, 32 * 8, &akey);
-        AES_ige_encrypt(bufferBuff, bufferBuff, length, &akey, ivBuff, AES_DECRYPT);
+        AES_ige_encrypt(bufferBuff + offset, bufferBuff + offset, length, &akey, ivBuff, AES_DECRYPT);
     } else {
         AES_set_encrypt_key(keyBuff, 32 * 8, &akey);
-        AES_ige_encrypt(bufferBuff, bufferBuff, length, &akey, ivBuff, AES_ENCRYPT);
+        AES_ige_encrypt(bufferBuff + offset, bufferBuff + offset, length, &akey, ivBuff, AES_ENCRYPT);
     }
     (*env)->ReleaseByteArrayElements(env, key, keyBuff, JNI_ABORT);
     (*env)->ReleaseByteArrayElements(env, iv, ivBuff, 0);
@@ -157,9 +173,25 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_aesCtrDecryptionByteArray(J
 }
 
 JNIEXPORT void Java_org_telegram_messenger_Utilities_aesCbcEncryptionByteArray(JNIEnv *env, jclass class, jbyteArray buffer, jbyteArray key, jbyteArray iv, jint offset, jint length, jint fileOffset, jint encrypt) {
+    jsize bufferLength = (*env)->GetArrayLength(env, buffer);
+    if (offset < 0 || length < 0 || (jlong) offset + (jlong) length > bufferLength) {
+        return;
+    }
     unsigned char *bufferBuff = (unsigned char *) (*env)->GetByteArrayElements(env, buffer, NULL);
     unsigned char *keyBuff = (unsigned char *) (*env)->GetByteArrayElements(env, key, NULL);
     unsigned char *ivBuff = (unsigned char *) (*env)->GetByteArrayElements(env, iv, NULL);
+    if (bufferBuff == NULL || keyBuff == NULL || ivBuff == NULL) {
+        if (bufferBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, buffer, bufferBuff, JNI_ABORT);
+        }
+        if (keyBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, key, keyBuff, JNI_ABORT);
+        }
+        if (ivBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, iv, ivBuff, JNI_ABORT);
+        }
+        return;
+    }
 
     AES_KEY akey;
     if (encrypt) {
@@ -176,7 +208,7 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_aesCbcEncryptionByteArray(J
         }
     }
 
-    AES_cbc_encrypt(bufferBuff, bufferBuff, length, &akey, ivBuff, encrypt);
+    AES_cbc_encrypt(bufferBuff + offset, bufferBuff + offset, length, &akey, ivBuff, encrypt);
 
     (*env)->ReleaseByteArrayElements(env, buffer, bufferBuff, 0);
     (*env)->ReleaseByteArrayElements(env, key, keyBuff, JNI_ABORT);
@@ -184,9 +216,22 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_aesCbcEncryptionByteArray(J
 }
 
 JNIEXPORT void Java_org_telegram_messenger_Utilities_aesCbcEncryption(JNIEnv *env, jclass class, jobject buffer, jbyteArray key, jbyteArray iv, jint offset, jint length, jint encrypt) {
-    unsigned char *bufferBuff = (*env)->GetDirectBufferAddress(env, buffer) + offset;
+    unsigned char *bufferBuff = (unsigned char *) (*env)->GetDirectBufferAddress(env, buffer);
+    jlong capacity = (*env)->GetDirectBufferCapacity(env, buffer);
+    if (bufferBuff == NULL || offset < 0 || length < 0 || capacity < 0 || (jlong) offset + (jlong) length > capacity) {
+        return;
+    }
     unsigned char *keyBuff = (unsigned char *) (*env)->GetByteArrayElements(env, key, NULL);
     unsigned char *ivBuff = (unsigned char *) (*env)->GetByteArrayElements(env, iv, NULL);
+    if (keyBuff == NULL || ivBuff == NULL) {
+        if (keyBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, key, keyBuff, JNI_ABORT);
+        }
+        if (ivBuff != NULL) {
+            (*env)->ReleaseByteArrayElements(env, iv, ivBuff, JNI_ABORT);
+        }
+        return;
+    }
 
     AES_KEY akey;
     if (encrypt) {
@@ -248,17 +293,21 @@ int64_t listdir(const char *fileName, int32_t mode, int32_t docType, int64_t tim
                     continue;
                 }
             }
-            strncpy(buff, fileName, 4095);
-            strncat(buff, "/", 4095);
-            strncat(buff, entry->d_name, 4095);
+            int n = snprintf(buff, sizeof(buff), "%s/%s", fileName, entry->d_name);
+            if (n < 0 || (size_t) n >= sizeof(buff)) {
+                continue;
+            }
             if (entry->d_type == DT_DIR) {
                 if (subdirs) {
                     value += listdir(buff, mode, docType, time, subdirs);
                 }
             } else {
                 int rc = stat(buff, &attrib);
+                if (rc != 0) {
+                    continue;
+                }
                 if (mode == 0) {
-                    value += rc == 0 ? attrib.st_size : 0;
+                    value += attrib.st_size;
                 } else if (mode == 1) {
                     if (attrib.st_atim.tv_sec != 0) {
                         if (attrib.st_atim.tv_sec < time) {
@@ -287,7 +336,10 @@ JNIEXPORT jlong Java_org_telegram_messenger_Utilities_getDirSize(JNIEnv *env, jc
 JNIEXPORT jlong Java_org_telegram_messenger_Utilities_getLastUsageFileTime(JNIEnv *env, jclass class, jstring path) {
     const char *fileName = (*env)->GetStringUTFChars(env, path, NULL);
     struct stat attrib;
-    stat(fileName, &attrib);
+    if (stat(fileName, &attrib) != 0) {
+        (*env)->ReleaseStringUTFChars(env, path, fileName);
+        return 0;
+    }
     jlong value;
     if (attrib.st_atim.tv_sec > 316000000) {
         value = attrib.st_atim.tv_sec;

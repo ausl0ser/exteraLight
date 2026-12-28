@@ -26,6 +26,8 @@ import androidx.annotation.Nullable;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.TabCounterMode;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig;
 import com.exteragram.messenger.preferences.components.CustomPreferenceCell;
 
 import org.telegram.messenger.LocaleController;
@@ -50,8 +52,11 @@ import java.util.Map;
 public class FilterTabsPreviewCell extends FrameLayout implements CustomPreferenceCell, NotificationCenter.NotificationCenterDelegate {
 
     private final FilterTabsView filterTabsView;
+    private final BlurredBackgroundDrawable filterTabsViewBackground;
     private final Map<Integer, Integer> idsWithCounters = new HashMap<>();
     private final int COUNTER_SEED = 20 + Utilities.random.nextInt(40);
+    private boolean interactive;
+    private boolean hideDivider;
 
     public FilterTabsPreviewCell(Context context) {
         super(context);
@@ -64,7 +69,7 @@ public class FilterTabsPreviewCell extends FrameLayout implements CustomPreferen
         filterTabsView = new FilterTabsView(context, null);
         filterTabsView.setStaticAllChats(true);
         filterTabsView.setPadding(0, dp(7), 0, dp(7));
-        BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanel(null));
+        filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanel(null));
         filterTabsViewBackground.setRadius(dp(18));
         filterTabsViewBackground.setPadding(dp(6.666f));
         filterTabsView.setBlurredBackground(filterTabsViewBackground);
@@ -112,17 +117,59 @@ public class FilterTabsPreviewCell extends FrameLayout implements CustomPreferen
 
             @Override
             public boolean canPerformActions() {
-                return false;
+                return interactive;
             }
         });
 
         addView(filterTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.CENTER, 12, 0, 12, 0));
+        applyChipFoldersLayout();
         updateTabs(false);
+    }
+
+    public void setInteractive(boolean value) {
+        interactive = value;
+    }
+
+    public void setHideDivider(boolean value) {
+        hideDivider = value;
+        invalidate();
+    }
+
+    public void refreshChipFolders() {
+        applyChipFoldersLayout();
+        filterTabsView.applyChipFoldersStyle();
+        requestLayout();
+        invalidate();
+    }
+
+    private void applyChipFoldersLayout() {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) filterTabsView.getLayoutParams();
+        if (ChipFoldersConfig.getEnabled()) {
+            filterTabsView.setPadding(0, 0, 0, 0);
+            final int targetH = dp(ChipFoldersConfig.totalBarHeightDp());
+            if (lp != null && (lp.height != targetH || lp.leftMargin != 0 || lp.rightMargin != 0)) {
+                lp.height = targetH;
+                lp.leftMargin = 0;
+                lp.rightMargin = 0;
+                filterTabsView.setLayoutParams(lp);
+            }
+        } else {
+            filterTabsView.setPadding(0, dp(7), 0, dp(7));
+            final int targetH = dp(50);
+            final int targetM = dp(12);
+            if (lp != null && (lp.height != targetH || lp.leftMargin != targetM || lp.rightMargin != targetM)) {
+                lp.height = targetH;
+                lp.leftMargin = targetM;
+                lp.rightMargin = targetM;
+                filterTabsView.setLayoutParams(lp);
+            }
+        }
+        filterTabsView.setBlurredBackground(filterTabsViewBackground);
     }
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        return true;
+        return !interactive;
     }
 
     private void updateTabs(boolean animated) {
@@ -204,30 +251,38 @@ public class FilterTabsPreviewCell extends FrameLayout implements CustomPreferen
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getInstance(UserConfig.selectedAccount).addObserver(this, NotificationCenter.dialogFiltersUpdated);
+        NotificationCenter.getGlobalInstance().addObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
+        refreshChipFolders();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(UserConfig.selectedAccount).removeObserver(this, NotificationCenter.dialogFiltersUpdated);
+        NotificationCenter.getGlobalInstance().removeObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.dialogFiltersUpdated) {
             updateTabs(true);
+        } else if (id == ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED) {
+            refreshChipFolders();
         }
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(74), MeasureSpec.EXACTLY));
+        int h = ChipFoldersConfig.getEnabled() ? dp(Math.max(56, ChipFoldersConfig.totalBarHeightDp() + 20)) : dp(74);
+        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
     }
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
-        canvas.drawLine(0, getMeasuredHeight() - 1, getMeasuredWidth(), getMeasuredHeight() - 1, Theme.dividerPaint);
+        if (!hideDivider) {
+            canvas.drawLine(0, getMeasuredHeight() - 1, getMeasuredWidth(), getMeasuredHeight() - 1, Theme.dividerPaint);
+        }
     }
 
     @Override

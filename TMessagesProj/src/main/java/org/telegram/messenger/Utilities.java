@@ -39,8 +39,8 @@ public class Utilities {
     public static SecureRandom random = new SecureRandom();
     public static Random fastRandom = new Xoroshiro128PlusRandom(random.nextLong());
 
-    public static volatile DispatchQueue2 stageQueue = new DispatchQueue2("stageQueue");
-    public static volatile DispatchQueue2 globalQueue = new DispatchQueue2("globalQueue");
+    public static volatile DispatchQueue stageQueue = new DispatchQueue("stageQueue");
+    public static volatile DispatchQueue globalQueue = new DispatchQueue("globalQueue");
     public static volatile DispatchQueue2 cacheClearQueue = new DispatchQueue2("cacheClearQueue");
     public static volatile DispatchQueue2 searchQueue = new DispatchQueue2("searchQueue");
     public static volatile DispatchQueue2 phoneBookQueue = new DispatchQueue2("phoneBookQueue");

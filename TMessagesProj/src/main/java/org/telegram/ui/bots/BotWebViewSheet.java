@@ -49,6 +49,8 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
+import com.exteragram.messenger.ayulight.BotPrivacyRouter;
+
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
@@ -174,6 +176,8 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
     public @interface WebViewType {}
 
     private final static int POLL_PERIOD = 60000;
+    private final static int MENU_SWITCH_ACCOUNT_BOT = 900201;
+    private boolean openedByLinkIntent = false;
 
     private final static SimpleFloatPropertyCompat<BotWebViewSheet> ACTION_BAR_TRANSITION_PROGRESS_VALUE = new SimpleFloatPropertyCompat<BotWebViewSheet>("actionBarTransitionProgress", obj -> obj.actionBarTransitionProgress, (obj, value) -> {
         obj.actionBarTransitionProgress = value;
@@ -1400,6 +1404,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
     }
 
     public void setWasOpenedByLinkIntent(boolean value) {
+        openedByLinkIntent = value;
         if (webViewContainer != null) {
             webViewContainer.setWasOpenedByLinkIntent(value);
         }
@@ -1536,6 +1541,10 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
         }
 
         if (onVerifiedAge == null) {
+            if (!fakeWebView && BotPrivacyRouter.hasMultipleActivatedAccounts()) {
+                ActionBarMenuItem switchAccItem = menu.addItem(MENU_SWITCH_ACCOUNT_BOT, R.drawable.msg_replace);
+                switchAccItem.setContentDescription("Открыть в другом аккаунте");
+            }
             menu.addItem(R.id.menu_collapse_bot, R.drawable.arrow_more);
         }
         optionsItem = menu.addItem(0, optionsIcon = new BotFullscreenButtons.OptionsIcon(getContext()));
@@ -1554,6 +1563,8 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                 } else if (id == R.id.menu_collapse_bot) {
                     forceExpnaded = true;
                     dismiss(true, null);
+                } else if (id == MENU_SWITCH_ACCOUNT_BOT) {
+                    openSwitchAccountPicker();
                 }
             }
         });
@@ -1788,6 +1799,30 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
         ));
     }
 
+    private void openSwitchAccountPicker() {
+        if (requestProps == null || dismissed) return;
+        BaseFragment lastFragment = LaunchActivity.getLastFragment();
+        if (lastFragment == null) return;
+        final TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(botId);
+        final String botName = botUser != null ? UserObject.getUserName(botUser) : null;
+        final WebViewRequestProps propsCopy = requestProps;
+        final boolean fullsizeCopy = defaultFullsize;
+        final boolean fullscreenCopy = fullscreen;
+        final boolean openedByLinkCopy = openedByLinkIntent;
+        final int sourceAccount = currentAccount;
+        BotPrivacyRouter.showAccountPicker(lastFragment, sourceAccount, botName, targetAccount -> {
+            if (targetAccount == sourceAccount) return;
+            dismiss(false, () -> BotPrivacyRouter.reopenWebViewInAccount(
+                    targetAccount,
+                    propsCopy,
+                    botUser,
+                    fullsizeCopy,
+                    fullscreenCopy,
+                    openedByLinkCopy
+            ));
+        });
+    }
+
     private HashMap<BotDownloads.FileDownload, ActionBarMenuSubItem> fileItems = new HashMap<>();
     private ItemOptions options;
     private void openOptions() {
@@ -1830,6 +1865,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                     }
                     dismiss(true);
                 })
+                .addIf(onVerifiedAge == null && !fakeWebView && BotPrivacyRouter.hasMultipleActivatedAccounts(), R.drawable.msg_replace, "Открыть в другом аккаунте", this::openSwitchAccountPicker)
                 .addIf(onVerifiedAge == null && hasSettings, R.drawable.msg_settings, LocaleController.getString(R.string.BotWebViewSettings), () -> {
                     webViewContainer.onSettingsButtonPressed();
                 })

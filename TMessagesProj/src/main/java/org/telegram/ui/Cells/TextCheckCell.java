@@ -30,6 +30,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
 import com.exteragram.messenger.utils.text.LocaleUtils;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -130,6 +132,9 @@ public class TextCheckCell extends FrameLayout {
 
         checkBox = new Switch(context, resourcesProvider);
         checkBox.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
+        if (ExteraConfig.getNewSwitchStyle() && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()) {
+            checkBox.setDrawIconType(1);
+        }
         addView(checkBox, LayoutHelper.createFrame(37, 20, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL, 22, 0, 22, 0));
 
         setClipChildren(false);
@@ -157,7 +162,22 @@ public class TextCheckCell extends FrameLayout {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (isMultiline) {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            int exactWidthSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+            int unspecHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            super.onMeasure(exactWidthSpec, unspecHeightSpec);
+            if (valueTextView.getVisibility() == VISIBLE) {
+                int desiredTop = AndroidUtilities.dp(12) + textView.getMeasuredHeight();
+                LayoutParams valueParams = (LayoutParams) valueTextView.getLayoutParams();
+                if (valueParams.topMargin != desiredTop) {
+                    valueParams.topMargin = desiredTop;
+                    measureChildWithMargins(valueTextView, exactWidthSpec, 0, unspecHeightSpec, 0);
+                    LayoutParams textParams = (LayoutParams) textView.getLayoutParams();
+                    int textBottom = textParams.topMargin + textView.getMeasuredHeight() + textParams.bottomMargin;
+                    int valueBottom = valueParams.topMargin + valueTextView.getMeasuredHeight() + valueParams.bottomMargin;
+                    int newHeight = Math.max(AndroidUtilities.dp(height), Math.max(textBottom, valueBottom)) + (needDivider ? 1 : 0);
+                    setMeasuredDimension(getMeasuredWidth(), newHeight);
+                }
+            }
         } else {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(valueTextView.getVisibility() == VISIBLE ? 64 : height) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY));
         }
@@ -209,6 +229,9 @@ public class TextCheckCell extends FrameLayout {
             imageView.setVisibility(GONE);
         }
         AvatarSpan.checkSpansParent(text, this);
+        textView.setLines(1);
+        textView.setMaxLines(1);
+        textView.setSingleLine(true);
         textView.setText(text);
         isMultiline = false;
         checkBox.setVisibility(View.VISIBLE);
@@ -279,7 +302,7 @@ public class TextCheckCell extends FrameLayout {
 
     @Override
     public void setPressed(boolean pressed) {
-        if (drawCheckRipple) {
+        if (!pressed || ((drawCheckRipple || (ExteraConfig.getNewSwitchStyle() && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled())) && isEnabled() && checkBox.getVisibility() == VISIBLE)) {
             checkBox.setDrawRipple(pressed);
         }
         super.setPressed(pressed);
@@ -295,12 +318,18 @@ public class TextCheckCell extends FrameLayout {
         valueTextView.setVisibility(VISIBLE);
         isMultiline = multiline;
         if (multiline) {
+            textView.setLines(0);
+            textView.setMaxLines(4);
+            textView.setSingleLine(false);
             valueTextView.setLines(0);
-            valueTextView.setMaxLines(0);
+            valueTextView.setMaxLines(Integer.MAX_VALUE);
             valueTextView.setSingleLine(false);
             valueTextView.setEllipsize(null);
             valueTextView.setPadding(0, 0, 0, AndroidUtilities.dp(11));
         } else {
+            textView.setLines(1);
+            textView.setMaxLines(1);
+            textView.setSingleLine(true);
             valueTextView.setLines(1);
             valueTextView.setMaxLines(1);
             valueTextView.setSingleLine(true);
@@ -323,12 +352,18 @@ public class TextCheckCell extends FrameLayout {
         valueTextView.setVisibility(VISIBLE);
         isMultiline = multiline;
         if (multiline) {
+            textView.setLines(0);
+            textView.setMaxLines(4);
+            textView.setSingleLine(false);
             valueTextView.setLines(0);
-            valueTextView.setMaxLines(0);
+            valueTextView.setMaxLines(Integer.MAX_VALUE);
             valueTextView.setSingleLine(false);
             valueTextView.setEllipsize(null);
             valueTextView.setPadding(0, 0, 0, AndroidUtilities.dp(11));
         } else {
+            textView.setLines(1);
+            textView.setMaxLines(1);
+            textView.setSingleLine(true);
             valueTextView.setLines(1);
             valueTextView.setMaxLines(1);
             valueTextView.setSingleLine(true);

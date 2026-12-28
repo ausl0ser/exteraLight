@@ -58,6 +58,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.util.Consumer;
+import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -100,7 +101,11 @@ import java.util.Objects;
 
 import com.exteragram.messenger.DividerStyle;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 import com.exteragram.messenger.utils.system.VibratorUtils;
+import com.exteragram.messenger.utils.ui.material.Material3Tokens;
 
 @SuppressWarnings("JavaReflectionMemberAccess")
 public class RecyclerListView extends RecyclerView implements IBlur3Capture {
@@ -139,6 +144,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private boolean isHidden;
 
     private boolean disableHighlightState;
+
+    private View tactilePressTargetView;
+    private float tactilePressProgress = 0f;
+    private SpringAnimation tactilePressSpring;
+    private static final float TACTILE_PRESS_SCALE_DELTA = 0.022f;
 
     private boolean allowItemsInteractionDuringAnimation = true;
 
@@ -1433,11 +1443,93 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         return currentChildView;
     }
 
+    private boolean canTactilePressChild(View child) {
+        if (child == null || child == draggingChild || !ExteraLightStyleConfig.getTactilePressEnabled()) {
+            return false;
+        }
+        return (sectionsItemDecoration != null && sectionsItemDecoration.isSectionItem.run(child) && isVisualSectionItem(child))
+                || (ModularSectionsConfig.getApplyDialogs() && child instanceof org.telegram.ui.Cells.DialogCell);
+    }
+
+    private void ensureTactilePressSpring() {
+        if (tactilePressSpring != null) {
+            return;
+        }
+        tactilePressSpring = Material3Tokens.createSpring(
+                Material3Tokens.FAST_SPATIAL_DAMPING,
+                Material3Tokens.FAST_SPATIAL_STIFFNESS,
+                Material3Tokens.MIN_VISIBLE_CHANGE,
+                this::setTactilePressProgress
+        );
+        tactilePressSpring.addEndListener((animation, canceled, value, velocity) -> {
+            if (!canceled && Math.abs(value) < 0.002f) {
+                tactilePressTargetView = null;
+                tactilePressProgress = 0f;
+            }
+        });
+    }
+
+    private void resetTactilePressImmediate() {
+        if (tactilePressSpring != null) {
+            tactilePressSpring.cancel();
+        }
+        tactilePressTargetView = null;
+        tactilePressProgress = 0f;
+    }
+
+    private void updateTactilePress(View child, boolean pressed) {
+        if (pressed) {
+            if (!canTactilePressChild(child)) {
+                updateTactilePress(null, false);
+                return;
+            }
+            if (tactilePressTargetView != child) {
+                tactilePressProgress = 0f;
+                tactilePressTargetView = child;
+            }
+            ensureTactilePressSpring();
+            Material3Tokens.animate(tactilePressSpring, tactilePressProgress, 1f);
+        } else if (child == tactilePressTargetView || child == null) {
+            if (tactilePressTargetView != null) {
+                ensureTactilePressSpring();
+                Material3Tokens.animate(tactilePressSpring, tactilePressProgress, 0f);
+            }
+        }
+    }
+
+    private void setTactilePressProgress(float value) {
+        if (tactilePressTargetView == null || tactilePressTargetView.getParent() != this) {
+            resetTactilePressImmediate();
+            return;
+        }
+        tactilePressProgress = value;
+        invalidate();
+    }
+
+    private float getTactileScaleForChild(View child) {
+        if (child == null || child != tactilePressTargetView || child.getParent() != this || Math.abs(tactilePressProgress) < 0.001f) {
+            return 1f;
+        }
+        return 1f - TACTILE_PRESS_SCALE_DELTA * Math.max(-0.25f, Math.min(1.25f, tactilePressProgress));
+    }
+
+    @Override
+    public void onChildDetachedFromWindow(@NonNull View child) {
+        super.onChildDetachedFromWindow(child);
+        if (child == tactilePressTargetView) {
+            resetTactilePressImmediate();
+        }
+    }
+
     protected void onChildPressed(View child, float x, float y, boolean pressed) {
         if (disableHighlightState || child == null) {
+            if (!pressed) {
+                updateTactilePress(null, false);
+            }
             return;
         }
         child.setPressed(pressed);
+        updateTactilePress(child, pressed);
     }
 
     protected boolean allowSelectChildAtPosition(float x, float y) {
@@ -1478,6 +1570,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             View child = currentChildView;
             if (uncheck) {
                 onChildPressed(currentChildView, 0, 0, false);
+            } else {
+                updateTactilePress(child, false);
             }
             currentChildView = null;
             removeSelection(child, null);
@@ -1609,6 +1703,9 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 }
                 if (onScrollListener != null) {
                     onScrollListener.onScrollStateChanged(recyclerView, newState);
+                }
+                if (newState == SCROLL_STATE_DRAGGING || newState == SCROLL_STATE_SETTLING) {
+                    updateTactilePress(null, false);
                 }
                 scrollingByUser = newState == SCROLL_STATE_DRAGGING || newState == SCROLL_STATE_SETTLING;
                 if (scrollingByUser) {
@@ -2659,6 +2756,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         selectorView = null;
         selectorIsSection = false;
         selectorRect.setEmpty();
+        if (tactilePressSpring != null) {
+            tactilePressSpring.cancel();
+        }
+        tactilePressTargetView = null;
+        tactilePressProgress = 0f;
         pinnedHeader = null;
         if (adapter instanceof SectionsAdapter) {
             sectionsAdapter = (SectionsAdapter) adapter;
@@ -2786,6 +2888,14 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             selectorDrawable.setBounds(selectorRect);
         }
         canvas.save();
+        if (selectorView != null) {
+            final float tactileScale = getTactileScaleForChild(selectorView);
+            if (tactileScale != 1f) {
+                final float cx = selectorView.getX() + selectorView.getWidth() * 0.5f;
+                final float cy = selectorView.getY() + selectorView.getHeight() * 0.5f;
+                canvas.scale(tactileScale, tactileScale, cx, cy);
+            }
+        }
         if ((translateSelector == -2 || translateSelector == selectorPosition) && selectorTransformer != null) {
             selectorTransformer.accept(canvas);
         }
@@ -2803,6 +2913,19 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             clipSelector(canvas, selectorView);
             selectorDrawable.draw(canvas);
             canvas.restore();
+        } else if (ModularSectionsConfig.getApplyDialogs() && selectorView instanceof org.telegram.ui.Cells.DialogCell) {
+            int save = ModularSectionsRenderer.clipDialogSelectorCanvas(
+                    canvas,
+                    (org.telegram.ui.Cells.DialogCell) selectorView,
+                    selectorDrawable != null ? selectorDrawable.getBounds() : null
+            );
+            try {
+                selectorDrawable.draw(canvas);
+            } finally {
+                if (save >= 0) {
+                    canvas.restoreToCount(save);
+                }
+            }
         } else {
             selectorDrawable.draw(canvas);
         }
@@ -2812,9 +2935,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     @Override
     public boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (sectionsItemDecoration != null && child != draggingChild) {
+        final float tactileScale = getTactileScaleForChild(child);
+        final boolean clipSection = sectionsItemDecoration != null && child != draggingChild;
+        if (clipSection || tactileScale != 1f) {
             canvas.save();
-            clipChild(canvas, child);
+            if (tactileScale != 1f) {
+                final float cx = child.getX() + child.getWidth() * 0.5f;
+                final float cy = child.getY() + child.getHeight() * 0.5f;
+                canvas.scale(tactileScale, tactileScale, cx, cy);
+            }
+            if (clipSection) {
+                clipChild(canvas, child);
+            }
             boolean r = super.drawChild(canvas, child, drawingTime);
             canvas.restore();
             return r;
@@ -2908,6 +3040,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         selectorView = null;
         selectorIsSection = false;
         selectorRect.setEmpty();
+        if (tactilePressSpring != null) {
+            tactilePressSpring.cancel();
+        }
+        tactilePressTargetView = null;
+        tactilePressProgress = 0f;
         if (itemsEnterAnimator != null) {
             itemsEnterAnimator.onDetached();
         }
@@ -3789,11 +3926,23 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         outRect.set(offsets);
                     }
                 }
+            } else {
+                outRect.set(0, 0, 0, 0);
             }
         }
 
         private boolean isSectionPosition(Adapter adapter, int position) {
-            if (adapter == null || parent.isViewTypeSection == null || position < 0 || position >= adapter.getItemCount()) {
+            if (adapter == null || position < 0 || position >= adapter.getItemCount()) {
+                return false;
+            }
+            final LayoutManager layoutManager = parent.getLayoutManager();
+            if (layoutManager != null) {
+                final View neighbor = layoutManager.findViewByPosition(position);
+                if (neighbor != null && neighbor.getParent() == parent) {
+                    return isSectionItem.run(neighbor);
+                }
+            }
+            if (parent.isViewTypeSection == null) {
                 return false;
             }
             return parent.isViewTypeSection.run(adapter.getItemViewType(position));
@@ -3875,7 +4024,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
     // extera
     private boolean hasSegmentedSectionNeighbor(View view, int offset) {
-        if (view == null || getAdapter() == null || isViewTypeSection == null) {
+        if (view == null || getAdapter() == null) {
             return false;
         }
         int position = getChildAdapterPosition(view);
@@ -3884,6 +4033,16 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         }
         int neighborPosition = position + offset;
         if (neighborPosition < 0 || neighborPosition >= getAdapter().getItemCount()) {
+            return false;
+        }
+        final LayoutManager layoutManager = getLayoutManager();
+        if (layoutManager != null && sectionsItemDecoration != null) {
+            final View neighbor = layoutManager.findViewByPosition(neighborPosition);
+            if (neighbor != null && neighbor.getParent() == this) {
+                return sectionsItemDecoration.isSectionItem.run(neighbor);
+            }
+        }
+        if (isViewTypeSection == null) {
             return false;
         }
         return isViewTypeSection.run(getAdapter().getItemViewType(neighborPosition));
@@ -3931,13 +4090,29 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (!setSegmentedSectionRect(child, AndroidUtilities.rectTmp)) {
             return;
         }
-        drawSectionBackground.run(
-                canvas,
-                AndroidUtilities.rectTmp,
-                getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
-                getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp),
-                child.getAlpha()
-        );
+        final float tactileScale = getTactileScaleForChild(child);
+        if (tactileScale != 1f) {
+            canvas.save();
+            final float cx = child.getX() + child.getWidth() * 0.5f;
+            final float cy = child.getY() + child.getHeight() * 0.5f;
+            canvas.scale(tactileScale, tactileScale, cx, cy);
+            drawSectionBackground.run(
+                    canvas,
+                    AndroidUtilities.rectTmp,
+                    getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
+                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp),
+                    child.getAlpha()
+            );
+            canvas.restore();
+        } else {
+            drawSectionBackground.run(
+                    canvas,
+                    AndroidUtilities.rectTmp,
+                    getSegmentedSectionTopRadius(child, AndroidUtilities.rectTmp),
+                    getSegmentedSectionBottomRadius(child, AndroidUtilities.rectTmp),
+                    child.getAlpha()
+            );
+        }
     }
 
     private void drawSegmentedSectionsBackgrounds(Canvas canvas) {
@@ -4142,8 +4317,17 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private final static Path sectionBackgroundPath = new Path();
     private final static float[] radii = new float[8];
     public static void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha, Theme.ResourcesProvider resourcesProvider) {
+        drawBackgroundRectWithColor(canvas, rect, topRadius, bottomRadius, alpha, Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+    }
+    public void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
+        final int cardColor = useSegmentedSections()
+            ? ModularSectionsRenderer.resolveCardBackgroundColor(resourcesProvider)
+            : Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+        drawBackgroundRectWithColor(canvas, rect, topRadius, bottomRadius, alpha, cardColor);
+    }
+    private static void drawBackgroundRectWithColor(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha, int baseColor) {
         sectionBackgroundPaint.setShadowLayer(0, 0, 0, 0);
-        sectionBackgroundPaint.setColor(multAlpha(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), alpha));
+        sectionBackgroundPaint.setColor(multAlpha(baseColor, alpha));
         if (topRadius <= 0 && bottomRadius <= 0) {
             canvas.drawRect(rect, sectionBackgroundPaint);
         } else if (topRadius == bottomRadius) {
@@ -4155,9 +4339,6 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             sectionBackgroundPath.addRoundRect(rect, radii, Path.Direction.CW);
             canvas.drawPath(sectionBackgroundPath, sectionBackgroundPaint);
         }
-    }
-    public void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
-        drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);
     }
 
     private final Path clipPath = new Path();

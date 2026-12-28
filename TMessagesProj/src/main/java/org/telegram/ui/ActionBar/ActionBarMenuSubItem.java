@@ -21,6 +21,7 @@ import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
 import com.exteragram.messenger.utils.ui.UIUtil;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLocation;
@@ -56,7 +57,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     private android.graphics.ColorFilter appliedIconFilter;
     private Drawable appliedSelectorBackground;
 
-    int selectorRad = 12;
+    int selectorRad = ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled() ? 16 : 12;
     private int selectorRadOverride = -1;
     private int selectorBasePaddingOverride = -1;
     private int extraHeightOverride;
@@ -484,10 +485,13 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     }
 
     public void updateBackground() {
+        final boolean m3e = ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled();
         final int rad = selectorRadOverride >= 0 ? selectorRadOverride : selectorRad;
         final int basePadding = selectorBasePaddingOverride >= 0 ? selectorBasePaddingOverride : 3;
-        setBackground(appliedSelectorBackground = Theme.createRadSelectorDrawable(selectorColor, rad, rad));
         final boolean overridden = selectorRadOverride >= 0;
+        final int topRad = (m3e && !overridden) ? (top ? rad : 4) : rad;
+        final int bottomRad = (m3e && !overridden) ? (bottom ? rad : 4) : rad;
+        setBackground(appliedSelectorBackground = Theme.createRadSelectorDrawable(selectorColor, topRad, bottomRad));
         UIUtil.applyScaleStateListAnimator(this, rad, top && !overridden, bottom && !overridden, basePadding, 0.04f, 1.5f);
     }
 

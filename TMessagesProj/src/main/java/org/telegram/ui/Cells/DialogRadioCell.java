@@ -21,6 +21,8 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
@@ -86,6 +88,15 @@ public class DialogRadioCell extends FrameLayout {
         addView(radioButton, LayoutHelper.createFrame(22, 22, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 20, 15, 20, 0));
 
         updateLayout();
+        setClipChildren(false);
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        if (radioButton != null && (!pressed || (isEnabled() && radioButton.getVisibility() == VISIBLE && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()))) {
+            radioButton.setDrawRipple(pressed);
+        }
+        super.setPressed(pressed);
     }
 
     /** Horizontal text padding: 23 in dialogs, 21 in settings lists to line up with headers and switches. */

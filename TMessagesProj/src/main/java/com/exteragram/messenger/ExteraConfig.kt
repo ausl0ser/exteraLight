@@ -62,7 +62,7 @@ const val PLACEHOLDERS = "exteraGramPlaceholders"
 
 private const val DEFAULT_BOT_ID = 8083294286L
 private const val DEFAULT_BOT_NAME = "exteraAuthBot"
-private const val DEFAULT_SECTION_RADIUS_DP = 20
+private const val DEFAULT_SECTION_RADIUS_DP = 24
 const val SECTION_RADIUS_MAX_DP = 28
 
 enum class CameraType(override val prefId: Int) : PrefEnum {
@@ -242,7 +242,7 @@ var editingIconPackId by NullableStringPref(null)
 // Appearance
 var avatarCorners by FloatPref(28.0f)
 var singleCornerRadius by BooleanPref(false)
-var dividerStyle by EnumPref(DividerStyle.LINE)
+var dividerStyle by EnumPref(DividerStyle.SEGMENTS)
 var forceSnow by BooleanPref(false)
 var hideActionBarStatus by BooleanPref(false)
 var centerTitle by BooleanPref(false)
@@ -370,6 +370,7 @@ var showGenerateButton by BooleanPref(true)
 var showDetailsButton by BooleanPref(false)
 var groupMessageMenu by BooleanPref(true)
 var recognitionLanguage by StringPref("none")
+var recognitionProvider by StringPref("auto")
 var postprocessingWithAi by BooleanPref(false)
 
 var cameraType by EnumPref(if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH) CameraType.CAMERA_X else CameraType.CAMERA_1)
@@ -604,3 +605,5 @@ fun getDoubleTapSeekDurationMillis(): Int = when (doubleTapSeekDuration) {
     0, 1, 2 -> (doubleTapSeekDuration + 1) * 5000
     else -> 30000
 }
+
+fun getMainMenuLayout(): ArrayList<Int> = ArrayList(com.exteragram.messenger.drawer.mainMenuLayout.filter { !com.exteragram.messenger.drawer.mainMenuHiddenItems.contains(it) })

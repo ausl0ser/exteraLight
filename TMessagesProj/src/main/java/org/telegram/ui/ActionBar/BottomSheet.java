@@ -21,14 +21,17 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Region;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -83,12 +86,15 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.utils.glass.GlassEngine;
 
 import com.exteragram.messenger.security.SensitiveRequestConfirmation;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.m3e.ExteraM3Palette;
 import com.exteragram.messenger.utils.system.VibratorUtils;
 import com.exteragram.messenger.utils.ui.predictiveback.PredictiveBackAnimationHelper;
 
@@ -236,6 +242,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     protected boolean allowNestedScroll = true;
 
     protected Drawable shadowDrawable;
+    protected boolean showM3DragHandle = true;
 
     /**
      * NinePatchDrawable does not report the color filter it was given (getColorFilter() returns null), which made the
@@ -243,6 +250,14 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
      */
     private static class FilterTrackingDrawable extends android.graphics.drawable.DrawableWrapper {
         private ColorFilter colorFilter;
+        private int m3Alpha = 255;
+        private boolean paddingLoaded;
+        private final Rect paddingRect = new Rect();
+        private final RectF drawRect = new RectF();
+        private final Path shapePath = new Path();
+        private final float[] radii = new float[8];
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         FilterTrackingDrawable(Drawable drawable) {
             super(drawable);
@@ -257,6 +272,68 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         @Override
         public ColorFilter getColorFilter() {
             return colorFilter;
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            m3Alpha = alpha;
+            super.setAlpha(alpha);
+        }
+
+        @Override
+        public int getAlpha() {
+            return m3Alpha;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            if (!ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()) {
+                super.draw(canvas);
+                return;
+            }
+            final Rect b = getBounds();
+            if (b.isEmpty() || m3Alpha == 0) {
+                return;
+            }
+            if (!paddingLoaded) {
+                super.getPadding(paddingRect);
+                paddingLoaded = true;
+            }
+            final float left = b.left + paddingRect.left;
+            final float top = b.top + paddingRect.top;
+            final float right = b.right - paddingRect.right;
+            final float bottom = b.bottom;
+            if (right <= left || bottom <= top) {
+                return;
+            }
+            final float r = dp(28);
+            if (radii[0] != r) {
+                radii[0] = radii[1] = radii[2] = radii[3] = r;
+                radii[4] = radii[5] = radii[6] = radii[7] = 0f;
+            }
+            final float alphaFactor = m3Alpha / 255f;
+
+            // Subtle M3 top shadow keeping exact sheet_shadow_round paddings (L=6dp, T=10dp, R=6dp)
+            shadowPaint.setColor(Color.argb((int) (0x12 * alphaFactor), 0, 0, 0));
+            drawRect.set(left - dp(2), top - dp(4), right + dp(2), bottom);
+            shapePath.rewind();
+            shapePath.addRoundRect(drawRect, radii, Path.Direction.CW);
+            canvas.drawPath(shapePath, shadowPaint);
+
+            shadowPaint.setColor(Color.argb((int) (0x1A * alphaFactor), 0, 0, 0));
+            drawRect.set(left - dp(1), top - dp(2), right + dp(1), bottom);
+            shapePath.rewind();
+            shapePath.addRoundRect(drawRect, radii, Path.Direction.CW);
+            canvas.drawPath(shapePath, shadowPaint);
+
+            // White fill transformed by colorFilter gives exact color for MULTIPLY and preserves arbitrary filters
+            drawRect.set(left, top, right, bottom);
+            shapePath.rewind();
+            shapePath.addRoundRect(drawRect, radii, Path.Direction.CW);
+            fillPaint.setColorFilter(colorFilter);
+            fillPaint.setColor(0xFFFFFFFF);
+            fillPaint.setAlpha(m3Alpha);
+            canvas.drawPath(shapePath, fillPaint);
         }
     }
     protected int backgroundPaddingTop;
@@ -1022,7 +1099,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (navBarColorKey >= 0) {
-                    backgroundPaint.setColor(getThemedColor(navBarColorKey));
+                    backgroundPaint.setColor(resolveSheetColor(navBarColorKey));
                 } else {
                     backgroundPaint.setColor(navBarColor);
                 }
@@ -1059,12 +1136,12 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     canvas.drawRect(0, containerView.getTranslationY(), containerView.getLeft() + backgroundPaddingLeft, getMeasuredHeight(), backgroundPaint);
                 }
                 if (containerView.getY() + containerView.getMeasuredHeight() < getMeasuredHeight()) {
-                    backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? getThemedColor(behindKeyboardColorKey) : behindKeyboardColor);
+                    backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? resolveSheetColor(behindKeyboardColorKey) : behindKeyboardColor);
                     canvas.drawRect(containerView.getLeft() + backgroundPaddingLeft, containerView.getY() + containerView.getMeasuredHeight(), containerView.getRight() - backgroundPaddingLeft, getMeasuredHeight(), backgroundPaint);
                 }
             } else {
                 if ((getMeasuredHeight() - containerView.getY() - containerView.getMeasuredHeight()) > dp(48)) {
-                    backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? getThemedColor(behindKeyboardColorKey) : behindKeyboardColor);
+                    backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? resolveSheetColor(behindKeyboardColorKey) : behindKeyboardColor);
                     canvas.drawRect(containerView.getLeft() + backgroundPaddingLeft, containerView.getY() + containerView.getMeasuredHeight(), containerView.getRight() - backgroundPaddingLeft, getMeasuredHeight(), backgroundPaint);
                 }
             }
@@ -1097,7 +1174,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             }
             super.onDraw(canvas);
             if (drawNavigationBar && lastInsets != null && keyboardHeight != 0) {
-                backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? getThemedColor(behindKeyboardColorKey) : behindKeyboardColor);
+                backgroundPaint.setColor(behindKeyboardColorKey >= 0 ? resolveSheetColor(behindKeyboardColorKey) : behindKeyboardColor);
                 canvas.drawRect(containerView.getLeft() + backgroundPaddingLeft, getMeasuredHeight() - keyboardHeight - (drawNavigationBar ? getBottomInset() : 0), containerView.getRight() - backgroundPaddingLeft, getMeasuredHeight() - (drawNavigationBar ? getBottomInset() : 0), backgroundPaint);
             }
             onContainerDraw(canvas);
@@ -1109,7 +1186,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         public void drawNavigationBar(Canvas canvas, float alpha) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (navBarColorKey >= 0) {
-                    backgroundPaint.setColor(getThemedColor(navBarColorKey));
+                    backgroundPaint.setColor(resolveSheetColor(navBarColorKey));
                 } else {
                     backgroundPaint.setColor(navBarColor);
                 }
@@ -1365,6 +1442,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 textView.setBackground(Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 6));
                 addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 16, 16, 16, 16));
             }
+            if (ExteraLightStyleConfig.getTactilePressEnabled()) {
+                ScaleStateListAnimator.apply(this, 0.02f, 1.4f);
+            }
         }
 
         @Override
@@ -1497,7 +1577,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
         Rect padding = new Rect();
         shadowDrawable = new FilterTrackingDrawable(context.getResources().getDrawable(R.drawable.sheet_shadow_round).mutate());
-        shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(internalBackgroundColor = getThemedColor(Theme.key_dialogBackground), PorterDuff.Mode.MULTIPLY));
+        shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(internalBackgroundColor = resolveSheetColor(Theme.key_dialogBackground), PorterDuff.Mode.MULTIPLY));
         shadowDrawable.getPadding(padding);
         backgroundPaddingLeft = padding.left;
         backgroundPaddingTop = padding.top;
@@ -1617,7 +1697,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     /** like fixNavigationBar(int), but the color follows theme switches (until the navigation bar color is set otherwise) */
     public void fixNavigationBarKey(int key) {
-        fixNavigationBar(getThemedColor(key));
+        fixNavigationBar(resolveSheetColor(key));
         fixedNavBarColorKey = key;
         behindKeyboardColorKey = key;
     }
@@ -1625,7 +1705,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     /** re-reads the background / navigation bar colors that came from theme keys */
     private void updateThemedSheetColors() {
         if (backgroundColorKey >= 0 && shadowDrawable != null && themedBackgroundFilter != null && shadowDrawable.getColorFilter() == themedBackgroundFilter) {
-            final int color = getThemedColor(backgroundColorKey);
+            final int color = resolveSheetColor(backgroundColorKey);
             if (color != internalBackgroundColor) {
                 shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
                 internalBackgroundColor = color;
@@ -1638,7 +1718,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             }
         }
         if (fixedNavBarColorKey >= 0 && navBarColorKey < 0 && overlayDrawNavBarColor == navBarColor) {
-            final int color = getThemedColor(fixedNavBarColorKey);
+            final int color = resolveSheetColor(fixedNavBarColorKey);
             if (color != navBarColor) {
                 overlayDrawNavBarColor = navBarColor = color;
                 if (container != null) {
@@ -1700,6 +1780,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
         if (containerView == null) {
             containerView = new FrameLayout(getContext()) {
+                private final Paint m3DragHandlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final RectF m3DragHandleRect = new RectF();
+
                 @Override
                 public boolean hasOverlappingRendering() {
                     return false;
@@ -1713,9 +1796,36 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     }
                     onContainerTranslationYChanged(translationY);
                 }
+
+                @Override
+                protected void dispatchDraw(Canvas canvas) {
+                    super.dispatchDraw(canvas);
+                    if (ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()
+                            && showM3DragHandle
+                            && !fullWidth
+                            && applyTopPadding
+                            && customView == null
+                            && shadowDrawable instanceof FilterTrackingDrawable) {
+                        final float w = dp(32);
+                        final float h = dp(4);
+                        final float left = (getWidth() - w) / 2f;
+                        final float top = backgroundPaddingTop + dp(10);
+                        final float r = dp(2);
+                        m3DragHandleRect.set(left, top, left + w, top + h);
+                        m3DragHandlePaint.setColor(ExteraM3Palette.dragHandleColor(resourcesProvider));
+                        canvas.drawRoundRect(m3DragHandleRect, r, r, m3DragHandlePaint);
+                    }
+                }
             };
             containerView.setBackgroundDrawable(shadowDrawable);
-            containerView.setPadding(backgroundPaddingLeft, (applyTopPadding ? dp(8) : 0) + backgroundPaddingTop - 1, backgroundPaddingLeft, (applyBottomPadding ? dp(8) : 0));
+            final boolean hasM3DragHandle = ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()
+                    && showM3DragHandle
+                    && !fullWidth
+                    && applyTopPadding
+                    && customView == null
+                    && shadowDrawable instanceof FilterTrackingDrawable;
+            final int topPad = hasM3DragHandle ? dp(18) : (applyTopPadding ? dp(8) : 0);
+            containerView.setPadding(backgroundPaddingLeft, topPad + backgroundPaddingTop - 1, backgroundPaddingLeft, (applyBottomPadding ? dp(8) : 0));
         }
         containerView.setVisibility(View.INVISIBLE);
         container.addView(containerView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
@@ -1893,7 +2003,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     /** like setBackgroundColor(int), but the color follows theme switches (until something else recolors the sheet) */
     public void setBackgroundColorKey(int key) {
-        setBackgroundColor(getThemedColor(key));
+        setBackgroundColor(resolveSheetColor(key));
         shadowDrawable.setColorFilter(themedBackgroundFilter = new PorterDuffColorFilter(internalBackgroundColor, PorterDuff.Mode.MULTIPLY));
         backgroundColorKey = key;
     }
@@ -2772,6 +2882,15 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     protected int getThemedColor(int key) {
         return Theme.getColor(key, resourcesProvider);
+    }
+
+    private int resolveSheetColor(int key) {
+        if (key == Theme.key_dialogBackground
+                && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()
+                && shadowDrawable instanceof FilterTrackingDrawable) {
+            return ExteraM3Palette.surfaceContainerLow(resourcesProvider);
+        }
+        return getThemedColor(key);
     }
 
     public void setOpenNoDelay(boolean openNoDelay) {

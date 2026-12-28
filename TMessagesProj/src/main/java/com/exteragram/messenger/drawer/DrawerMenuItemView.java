@@ -30,6 +30,8 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 import com.exteragram.messenger.feed.FeedController;
 import com.exteragram.messenger.utils.ui.UIUtil;
 
@@ -103,8 +105,24 @@ public class DrawerMenuItemView extends FrameLayout {
         return 0;
     }
 
+    public void applyModularStyle(int pos, boolean isFirstInMenu) {
+        ModularSectionsRenderer.applyDrawerItemStyle(this, pos, isFirstInMenu, null);
+        iconView.setColorFilter(createIconColorFilter());
+        textView.setTextColor(Theme.getColor(COLOR_KEY_TEXT));
+        invalidate();
+    }
+
+    public void clearModularStyle() {
+        ModularSectionsRenderer.clearDrawerItemStyle(this, null);
+        iconView.setColorFilter(createIconColorFilter());
+        textView.setTextColor(Theme.getColor(COLOR_KEY_TEXT));
+        invalidate();
+    }
+
     public void updateColors() {
-        setBackground(createSelectorDrawable());
+        if (!ModularSectionsConfig.getApplyDrawer()) {
+            setBackground(createSelectorDrawable());
+        }
         iconView.setColorFilter(createIconColorFilter());
         textView.setTextColor(Theme.getColor(COLOR_KEY_TEXT));
         invalidate();

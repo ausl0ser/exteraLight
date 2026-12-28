@@ -45,6 +45,8 @@ import com.exteragram.messenger.utils.ui.AccountsUiHelper;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.api.dto.BadgeDTO;
 import com.exteragram.messenger.badges.BadgesController;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ContactsController;
@@ -113,6 +115,9 @@ public class DrawerAccountPickerView extends FrameLayout {
     private final Paint clipMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bgRect = new RectF();
     private final float cornerRadius = dp(CONTAINER_CORNER_RADIUS_DP);
+    private float appliedCornerRadius = -1f;
+    private int cachedBgColor;
+    private boolean cachedModular;
     private final ItemTouchHelper itemTouchHelper;
     private View draggingItemView;
     private BadgeDTO badgeOverride;
@@ -162,9 +167,10 @@ public class DrawerAccountPickerView extends FrameLayout {
 
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
-                bgPaint.setColor(Theme.getColor(COLOR_KEY_BACKGROUND));
+                float activeRadius = appliedCornerRadius >= 0f ? appliedCornerRadius : cornerRadius;
+                bgPaint.setColor(cachedBgColor);
                 bgRect.set(0, 0, getWidth(), getHeight());
-                canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, bgPaint);
+                canvas.drawRoundRect(bgRect, activeRadius, activeRadius, bgPaint);
 
                 int saveCount = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
                 super.dispatchDraw(canvas);
@@ -194,12 +200,13 @@ public class DrawerAccountPickerView extends FrameLayout {
                     canvas.drawRect(0, getHeight() - dp(FADING_EDGE_LENGTH_DP), getWidth(), getHeight(), bottomGradientPaint);
                 }
 
-                canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, clipMaskPaint);
+                canvas.drawRoundRect(bgRect, appliedCornerRadius >= 0f ? appliedCornerRadius : cornerRadius, appliedCornerRadius >= 0f ? appliedCornerRadius : cornerRadius, clipMaskPaint);
 
                 canvas.restoreToCount(saveCount);
             }
         };
-        clipWrapper.setOutlineProvider(ViewOutlineProviderImpl.boundsWithRoundRect(cornerRadius));
+        refreshCachedBackground();
+        clipWrapper.setOutlineProvider(ViewOutlineProviderImpl.boundsWithRoundRect(appliedCornerRadius >= 0f ? appliedCornerRadius : cornerRadius));
         clipWrapper.setClipToOutline(true);
         addView(clipWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP, CONTAINER_SIDE_MARGIN_DP, 0, CONTAINER_SIDE_MARGIN_DP, 0));
 
@@ -421,8 +428,22 @@ public class DrawerAccountPickerView extends FrameLayout {
         animator.start();
     }
 
+    private void refreshCachedBackground() {
+        cachedModular = ModularSectionsConfig.getApplyDrawer();
+        float activeRadius = cachedModular ? dp(ModularSectionsConfig.getSectionRadiusDp()) : cornerRadius;
+        if (activeRadius != appliedCornerRadius) {
+            appliedCornerRadius = activeRadius;
+            clipWrapper.setOutlineProvider(ViewOutlineProviderImpl.boundsWithRoundRect(activeRadius));
+        }
+        cachedBgColor = cachedModular
+                ? ModularSectionsRenderer.resolveCardBackgroundColor(null)
+                : Theme.getColor(COLOR_KEY_BACKGROUND);
+        bgPaint.setColor(cachedBgColor);
+    }
+
     public void updateColors() {
-        bgPaint.setColor(Theme.getColor(COLOR_KEY_BACKGROUND));
+        refreshCachedBackground();
+        clipWrapper.invalidate();
         invalidate();
         adapter.notifyDataSetChanged();
     }
@@ -685,9 +706,7 @@ public class DrawerAccountPickerView extends FrameLayout {
                 return null;
             }
 
-            exteraBadgeDrawable.set(badge.getDocumentId(), false);
-            exteraBadgeDrawable.setParticles(true, false);
-            exteraBadgeDrawable.setColor(statusColor);
+            BadgesController.applyBadgeToDrawable(exteraBadgeDrawable, badge, false, statusColor);
             return exteraBadgeDrawable;
         }
 

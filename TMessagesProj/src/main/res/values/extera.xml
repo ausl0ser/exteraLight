@@ -12,7 +12,7 @@
 -->
 
 <resources>
-    <string name="exteraAppName" translatable="false">exteraGram</string>
+    <string name="exteraAppName" translatable="false">exteraLight</string>
     <string name="Preferences">exteraGram Preferences</string>
 
     <!-- Main Menu -->
@@ -45,7 +45,7 @@
     <string name="WeatherPill">Weather</string>
     <string name="WeatherSettingsInfo">Choose how to determine the location for the weather display in search.</string>
     <string name="WeatherLocation">Location Detection</string>
-    <string name="WeatherLocationPermissionNo">exteraGram needs access to your location to display the current weather.</string>
+    <string name="WeatherLocationPermissionNo">exteraLight needs access to your location to display the current weather.</string>
     <string name="WeatherLocationPermissionGrant">Grant Permission</string>
     <string name="WeatherLocationServicesEnable">Enable Location</string>
     <string name="WeatherPillTopInfo">Weather widget settings for Pill Stack.</string>
@@ -390,7 +390,7 @@
     <string name="AppIconSus">Impostor</string>
     <string name="AppIconWinter">Winter</string>
     <string name="AppIconsKeep">Keep this one</string>
-    <string name="AppIconDefaultInfo" translatable="false">It just works</string>
+    <string name="AppIconDefaultInfo" translatable="false">And then it`s all gone</string>
     <string name="AppIconWinterInfo" translatable="false">Winter is coming</string>
     <string name="AppIconMonetInfo" translatable="false">Any color you like</string>
     <string name="AppIconOrbitInfo" translatable="false">To infinity and beyond</string>
@@ -403,6 +403,16 @@
     <string name="AppIconCyberpunkInfo" translatable="false">Wake up, samurai</string>
     <string name="AppIconGoogleInfo" translatable="false">Don\'t be evil</string>
     <string name="AppIconInvincibleInfo" translatable="false">Think, Mark!</string>
+    <string name="AppIconExteraPark" translatable="false">exteraPark</string>
+    <string name="AppIconExteraPeace" translatable="false">exteraPeace</string>
+    <string name="AppIconExteraMono" translatable="false">exteraMono</string>
+    <string name="AppIconExtera2Wice" translatable="false">extera2Wice</string>
+    <string name="AppIconExteraBunny" translatable="false">exteraBunny</string>
+    <string name="AppIconExteraParkInfo" translatable="false">1StepCloser2TheEdge</string>
+    <string name="AppIconExteraPeaceInfo" translatable="false">Мой неответ на твой невопрос</string>
+    <string name="AppIconExteraMonoInfo" translatable="false">Black &amp; white</string>
+    <string name="AppIconExtera2WiceInfo" translatable="false">Пацаны вы че тут твайса обсуждаете</string>
+    <string name="AppIconExteraBunnyInfo" translatable="false">Глупенькость и миленькость</string>
 
     <!-- General Appearance -->
     <string name="MaterialDesign3" translatable="false">Material Design 3</string>
@@ -724,7 +734,7 @@
     <string name="PauseOnMinimizeVideo">Video</string>
     <string name="PauseOnMinimizeVoice">Voice</string>
     <string name="PauseOnMinimizeRound">Round</string>
-    <string name="PauseOnMinimizeInfo">Pauses media playback when the device is locked or exteraGram is minimized.</string>
+    <string name="PauseOnMinimizeInfo">Pauses media playback when the device is locked or exteraLight is minimized.</string>
     <string name="SwipeToPip">Swipe to PiP</string>
     <string name="UnmuteWithVolumeButtons">Unmute Videos with Volume Buttons</string>
     <string name="UnmuteWithVolumeButtonsInfo">Pressing a volume button will unmute the video instead of changing the system volume.</string>
@@ -1185,7 +1195,7 @@
 
     <!-- AdBlock -->
     <string name="PageBlocked">Page blocked</string>
-    <string name="PageBlockedDescription">exteraGram has prevented the following page from loading:\n**%1$s**</string>
+    <string name="PageBlockedDescription">exteraLight has prevented the following page from loading:\n**%1$s**</string>
     <string name="PageBlockedGoBack">Go back</string>
     <string name="BlockAds">Block Ads</string>
     <string name="BlockedRequests_one">%1$d blocked</string>

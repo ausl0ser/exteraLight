@@ -15,6 +15,10 @@ import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.bots.AffiliateProgramFragment.percents;
 
+import com.exteragram.messenger.ayulight.BotPrivacyRouter;
+import com.exteragram.messenger.exteralight.inline.ExteraInlineConverterSheet;
+import com.exteragram.messenger.exteralight.inline.ExteraInlineHighlights;
+
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -165,6 +169,7 @@ import com.exteragram.messenger.components.QuickTilesMenu;
 import com.exteragram.messenger.components.supporter.SupporterEnterFrom;
 import com.exteragram.messenger.utils.chats.ForwardContext;
 import com.exteragram.messenger.ai.network.Client;
+import com.exteragram.messenger.exteralight.docviewer.ExteraDocumentViewerActivity;
 import com.exteragram.messenger.pdf.ui.PdfViewerActivity;
 import com.exteragram.messenger.plugins.PluginsConstants;
 import com.exteragram.messenger.plugins.PluginsController;
@@ -1443,6 +1448,7 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC = 10;
     public final static int OPTION_ADD_TO_GIFS = 11;
     public final static int OPTION_EDIT = 12;
+    public final static int OPTION_AYU_EDIT_HISTORY = 9101;
     public final static int OPTION_PIN = 13;
     public final static int OPTION_UNPIN = 14;
     public final static int OPTION_ADD_CONTACT = 15;
@@ -3252,6 +3258,7 @@ public class ChatActivity extends BaseFragment implements
             .add(NotificationCenter.didLoadSendAsPeers)
             .add(NotificationCenter.closeChatActivity)
             .add(NotificationCenter.messagesDeleted)
+            .add(com.exteragram.messenger.ayulight.AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED)
             .add(NotificationCenter.historyCleared)
             .add(NotificationCenter.messageReceivedByServer)
             .add(NotificationCenter.messageReceivedByAck)
@@ -13686,6 +13693,22 @@ public class ChatActivity extends BaseFragment implements
             final String restriction_reason = bot == null ? null : MessagesController.getInstance(currentAccount).getRestrictionReason(bot.restriction_reason);
             if (!TextUtils.isEmpty(restriction_reason)) {
                 MessagesController.getInstance(currentAccount).showCantOpenAlert(this, restriction_reason);
+                return;
+            }
+            final boolean isInlineSwitch = (props.flags & BotWebViewSheet.FLAG_FROM_INLINE_SWITCH) != 0;
+            if (!isInlineSwitch && BotPrivacyRouter.routeOpenWebView(ChatActivity.this, currentAccount, bot, targetAccount -> {
+                if (targetAccount == currentAccount) {
+                    if (getParentActivity() == null || isFinished) return;
+                    BotWebViewSheet webViewSheet = new BotWebViewSheet(getContext(), getResourceProvider());
+                    webViewSheet.setDefaultFullsize(false);
+                    webViewSheet.setNeedsContext(true);
+                    webViewSheet.setParentActivity(getParentActivity());
+                    webViewSheet.requestWebView(ChatActivity.this, props);
+                    webViewSheet.show();
+                } else {
+                    BotPrivacyRouter.reopenWebViewInAccount(targetAccount, props, bot, false, false, false);
+                }
+            })) {
                 return;
             }
 //            if (AndroidUtilities.isTablet() || true) {
@@ -24764,6 +24787,14 @@ public class ChatActivity extends BaseFragment implements
             if (updated && chatAdapter != null) {
                 chatAdapter.notifyDataSetChanged(false);
             }
+        } else if (id == com.exteragram.messenger.ayulight.AyuLightConfig.NOTIFICATION_AYU_MESSAGES_UPDATED) {
+            updateVisibleRows(msg -> {
+                if (msg != null && !msg.deleted && com.exteragram.messenger.ayulight.AyuLightConfig.getSaveDeletedMessages()
+                        && com.exteragram.messenger.ayulight.AyuLightDatabase.getInstance(currentAccount).isDeleted(msg.getDialogId(), msg.getId())) {
+                    msg.deleted = true;
+                }
+                return msg != null;
+            });
         } else if (id == NotificationCenter.messagesDeleted) {
             boolean scheduled = (Boolean) args[2];
             if (scheduled != (chatMode == MODE_SCHEDULED)) {
@@ -36918,6 +36949,14 @@ public class ChatActivity extends BaseFragment implements
                 chatActivityEnterView.addRecentGif(document);
                 break;
             }
+            case OPTION_AYU_EDIT_HISTORY: {
+                if (selectedObject != null) {
+                    com.exteragram.messenger.ayulight.AyuEditHistorySheet.show(this, currentAccount, selectedObject);
+                }
+                selectedObject = null;
+                selectedObjectGroup = null;
+                break;
+            }
             case OPTION_SUGGESTION_EDIT_MESSAGE:
             case OPTION_EDIT: {
                 if (selectedObjectToEditCaption != null) {
@@ -38511,6 +38550,9 @@ public class ChatActivity extends BaseFragment implements
                 if (ok) {
                     createArticleViewer(false).open(message, finalParsed);
                 } else {
+                    if (ExteraDocumentViewerActivity.canOpen(message) && ExteraDocumentViewerActivity.open(ChatActivity.this, message)) {
+                        return;
+                    }
                     try {
                         AndroidUtilities.openForView(message, getParentActivity(), themeDelegate, false);
                     } catch (Exception e) {
@@ -40183,6 +40225,13 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (url instanceof URLSpanNoUnderline) {
             String str = ((URLSpanNoUnderline) url).getURL();
+            if (ExteraInlineHighlights.isConverterUrl(str)) {
+                showDialog(new ExteraInlineConverterSheet(ChatActivity.this, str));
+                if (longPress && cell != null) {
+                    cell.resetPressedLink(-1);
+                }
+                return;
+            }
             if (str != null && str.startsWith("tel:")) {
                 didPressPhoneNumber(cell, url, str.substring(4));
                 if (longPress && cell != null) {
@@ -40263,6 +40312,13 @@ public class ChatActivity extends BaseFragment implements
             }
         } else {
             final String urlFinal = ((URLSpan) url).getURL();
+            if (ExteraInlineHighlights.isConverterUrl(urlFinal)) {
+                showDialog(new ExteraInlineConverterSheet(ChatActivity.this, urlFinal));
+                if (longPress && cell != null) {
+                    cell.resetPressedLink(-1);
+                }
+                return;
+            }
             if (urlFinal != null && urlFinal.startsWith("tel:")) {
                 didPressPhoneNumber(cell, url, urlFinal.substring(4));
             } else if (longPress) {
@@ -45479,6 +45535,9 @@ public class ChatActivity extends BaseFragment implements
                 if (!handled && PdfViewerActivity.isPdf(message)) {
                     handled = PdfViewerActivity.open(ChatActivity.this, message);
                 }
+                if (!handled && ExteraDocumentViewerActivity.shouldOpenDirectlyInChat(message)) {
+                    handled = ExteraDocumentViewerActivity.open(ChatActivity.this, message);
+                }
                 if (!handled && (MarkdownParser.isMarkdown(message) || MarkdownParser.isDiff(message))) {
                     parseMarkdownAsync(message);
                     handled = true;
@@ -50021,6 +50080,11 @@ public class ChatActivity extends BaseFragment implements
                 if (allowEdit || chatMode == MODE_WELCOME_MESSAGES) {
                     items.add(LocaleController.getString(R.string.Edit));
                     options.add(OPTION_EDIT);
+                    icons.add(R.drawable.msg_edit);
+                }
+                if (selectedObject != null && com.exteragram.messenger.ayulight.AyuLightConfig.getSaveEditHistory() && com.exteragram.messenger.ayulight.AyuLightDatabase.getInstance(currentAccount).hasEditHistory(selectedObject.getDialogId(), selectedObject.getId())) {
+                    items.add("История изменений");
+                    options.add(OPTION_AYU_EDIT_HISTORY);
                     icons.add(R.drawable.msg_edit);
                 }
                 if (ChatObject.isMonoForum(currentChat) && selectedObject.getGroupId() == 0 && selectedObjectGroup == null && message != null && message.messageOwner != null && message.messageOwner.suggested_post == null && message.messageOwner.action == null) {

@@ -19,6 +19,7 @@ import android.text.Spannable
 import android.text.SpannableString
 import android.view.View
 import androidx.core.content.edit
+import com.exteragram.messenger.plugins.PluginChannelUpdates
 import com.exteragram.messenger.plugins.PluginsController
 import com.exteragram.messenger.plugins.PythonPluginsEngine
 import com.exteragram.messenger.plugins.analyzer.AnalyzerUpdate
@@ -48,6 +49,7 @@ import org.telegram.ui.Cells.TextCheckCell
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
+import java.lang.ref.WeakReference
 
 class PluginsInfoActivity : BasePreferencesActivity(),
     NotificationCenter.NotificationCenterDelegate {
@@ -66,7 +68,9 @@ class PluginsInfoActivity : BasePreferencesActivity(),
         UNKNOWN_SOURCES,
         STATIC_ANALYSIS,
         SENSITIVE_REQUESTS,
-        CHECK_ANALYZER_UPDATES;
+        CHECK_ANALYZER_UPDATES,
+        RESTORE_SUSPENDED_PLUGINS,
+        CHECK_CHANNEL_UPDATES;
 
         fun getId(): Int = ordinal + 1
     }
@@ -236,6 +240,23 @@ class PluginsInfoActivity : BasePreferencesActivity(),
                 .setSearchable(this)
                 .setLinkAlias("pluginsSafeMode", this),
         )
+        val suspendedPlugins = PluginsController.getInstance().getSuspendedPlugins()
+        if (suspendedPlugins.isNotEmpty()) {
+            val crashSummary = PluginsController.getInstance().getLastCrashSummary()
+            val subtext = if (!crashSummary.isNullOrBlank()) {
+                "Приостановлено: ${suspendedPlugins.size} (${crashSummary.take(80)})"
+            } else {
+                "Приостановлено: ${suspendedPlugins.size}"
+            }
+            items.add(
+                uButton(
+                    PreferenceItem.RESTORE_SUSPENDED_PLUGINS.getId(),
+                    "Восстановить приостановленные плагины",
+                    icon = R.drawable.msg_reset,
+                    subtext = subtext,
+                ),
+            )
+        }
         items.add(UItem.asShadow(getString(R.string.PluginsSafeModeInfo2)))
 
         items.add(
@@ -268,6 +289,22 @@ class PluginsInfoActivity : BasePreferencesActivity(),
                 ).setEnabled(sdkStatus != 1 && AnalyzerUpdater.canCheck),
             )
         }
+        val availableChannelUpdates = PluginChannelUpdates.getAvailableUpdates()
+        val channelSourcesCount = PluginChannelUpdates.getSourceCount()
+        val channelUpdatesSubtext = when {
+            PluginChannelUpdates.isChecking() -> getString(R.string.CheckingForUpdates)
+            availableChannelUpdates.isNotEmpty() -> "Доступно обновлений: ${availableChannelUpdates.size}"
+            channelSourcesCount > 0 -> "Отслеживается плагинов: $channelSourcesCount"
+            else -> "Установите плагин из канала для отслеживания"
+        }
+        items.add(
+            uButton(
+                PreferenceItem.CHECK_CHANNEL_UPDATES.getId(),
+                "Проверить обновления из каналов",
+                icon = R.drawable.msg_download,
+                subtext = channelUpdatesSubtext,
+            ).setEnabled(pluginsEngine && !PluginChannelUpdates.isChecking()),
+        )
         items.add(
             UItem.asCheck(
                 PreferenceItem.SDK_AUTO_UPDATE.getId(),
@@ -417,6 +454,36 @@ class PluginsInfoActivity : BasePreferencesActivity(),
             BulletinFactory.of(this@PluginsInfoActivity)
                 .createSimpleBulletin(R.raw.contact_check, getString(R.string.RestartRequired))
                 .show()
+            listView.adapter.update(true)
+        } else if (clickedItem == PreferenceItem.RESTORE_SUSPENDED_PLUGINS) {
+            PluginsController.getInstance().restoreSuspendedPlugins()
+            BulletinFactory.of(this@PluginsInfoActivity)
+                .createSimpleBulletin(R.raw.contact_check, "Плагины восстанавливаются...")
+                .show()
+            listView.adapter.update(true)
+        } else if (clickedItem == PreferenceItem.CHECK_CHANNEL_UPDATES) {
+            if (PluginChannelUpdates.isChecking()) return
+            val activityRef = WeakReference(this@PluginsInfoActivity)
+            PluginChannelUpdates.checkForUpdates(force = true) { summary ->
+                val target = activityRef.get() ?: return@checkForUpdates
+                if (target.fragmentView == null || target.finishing) return@checkForUpdates
+                target.listView.adapter.update(true)
+                when {
+                    summary.updates.isNotEmpty() -> {
+                        PluginChannelUpdates.showUpdatesDialog(target, summary.updates)
+                    }
+                    summary.totalSources == 0 -> {
+                        BulletinFactory.of(target)
+                            .createSimpleBulletin(R.raw.info, "Нет плагинов, установленных из каналов")
+                            .show()
+                    }
+                    else -> {
+                        BulletinFactory.of(target)
+                            .createSimpleBulletin(R.raw.contact_check, "Обновлений из каналов не найдено")
+                            .show()
+                    }
+                }
+            }
             listView.adapter.update(true)
         }
     }

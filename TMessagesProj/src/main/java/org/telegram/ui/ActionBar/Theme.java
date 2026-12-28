@@ -930,6 +930,7 @@ public class Theme {
             }
             applyCalculatedTableColors(currentColorsNoAccent, currentColors, isDarkTheme);
             applyCalculatedArticleCodeColors(currentColorsNoAccent, currentColors, isDarkTheme);
+            MonetAccentHelper.applyCustomSurfacesIfNeeded(parentTheme, this, currentColors, isDarkTheme);
 
             return !isMyMessagesGradientColorsNear;
         }
@@ -4115,9 +4116,9 @@ public class Theme {
             themeInfo = new ThemeInfo();
             themeInfo.name = "Monet Light";
             themeInfo.assetName = "monet_light.attheme";
-            themeInfo.previewBackgroundColor = MonetUtils.getColor("n1_10");
-            themeInfo.previewInColor = MonetUtils.getColor("n1_50");
-            themeInfo.previewOutColor = MonetUtils.getColor("a1_600");
+            themeInfo.previewBackgroundColor = MonetUtils.getColor("m3_surface_l");
+            themeInfo.previewInColor = MonetUtils.getColor("m3_surface_high_l");
+            themeInfo.previewOutColor = MonetUtils.getColor("m3_primary_l");
             themeInfo.sortIndex = 6;
             themes.add(themeInfo);
             themesDict.put(themeInfo.name, themeInfo);
@@ -4125,9 +4126,9 @@ public class Theme {
             themeInfo = new ThemeInfo();
             themeInfo.name = "Monet Dark";
             themeInfo.assetName = "monet_dark.attheme";
-            themeInfo.previewBackgroundColor = MonetUtils.getColor("n1_900");
-            themeInfo.previewInColor = MonetUtils.getColor("n1_800");
-            themeInfo.previewOutColor = MonetUtils.getColor("a1_200");
+            themeInfo.previewBackgroundColor = MonetUtils.getColor("m3_surface_dim_d");
+            themeInfo.previewInColor = MonetUtils.getColor("m3_surface_high_d");
+            themeInfo.previewOutColor = MonetUtils.getColor("m3_primary_d");
             themeInfo.sortIndex = 7;
             themes.add(themeInfo);
             themesDict.put(themeInfo.name, themeInfo);
@@ -4136,8 +4137,8 @@ public class Theme {
             themeInfo.name = "Monet Black";
             themeInfo.assetName = "monet_black.attheme";
             themeInfo.previewBackgroundColor = MonetUtils.getColor("mBlack");
-            themeInfo.previewInColor = MonetUtils.getColor("n1_800");
-            themeInfo.previewOutColor = MonetUtils.getColor("a1_200");
+            themeInfo.previewInColor = MonetUtils.getColor("m3_amoled_card");
+            themeInfo.previewOutColor = MonetUtils.getColor("m3_primary_container_d");
             themeInfo.sortIndex = 8;
             themes.add(themeInfo);
             themesDict.put(themeInfo.name, themeInfo);
@@ -7832,21 +7833,22 @@ public class Theme {
                             if ((idx = line.indexOf('=')) != -1) {
                                 String key = line.substring(0, idx);
                                 String param = line.substring(idx + 1);
+                                String trimmed = param.trim();
                                 int value;
-                                boolean harmonize = param.trim().endsWith("h");
+                                boolean harmonize = trimmed.endsWith("h") && !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && MonetUtils.isKnownToken(trimmed));
                                 if (harmonize) {
-                                    param = param.substring(0, param.length() - 1);
+                                    trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
                                 }
-                                if (param.startsWith("#")) {
+                                if (trimmed.startsWith("#")) {
                                     try {
-                                        value = Color.parseColor(param);
+                                        value = Color.parseColor(trimmed);
                                     } catch (Exception ignore) {
-                                        value = Utilities.parseInt(param);
+                                        value = Utilities.parseInt(trimmed);
                                     }
-                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (param.startsWith("a") || param.startsWith("n") || param.startsWith("m"))) {
-                                    value = MonetUtils.getColor(param.trim());
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (MonetUtils.isKnownToken(trimmed) || trimmed.startsWith("a") || trimmed.startsWith("n") || trimmed.startsWith("m"))) {
+                                    value = MonetUtils.getColor(trimmed);
                                 } else {
-                                    value = Utilities.parseInt(param);
+                                    value = Utilities.parseInt(trimmed);
                                 }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && harmonize) {
                                     value = MonetUtils.harmonize(value);
@@ -7979,6 +7981,7 @@ public class Theme {
     }
 
     public static void applyCommonTheme() {
+        com.exteragram.messenger.exteralight.m3e.ExteraM3Palette.invalidate();
         if (dividerPaint == null) {
             return;
         }

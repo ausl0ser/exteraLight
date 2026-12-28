@@ -1,6 +1,8 @@
 # Plugins
 -keep class com.exteragram.messenger.api.** { *; }
 -keep class com.exteragram.messenger.plugins.** { *; }
+-keep class com.exteragram.messenger.utils.ui.MainTabsUiHelper { *; }
+-keep class com.exteragram.messenger.utils.chats.MainMenuHelper { *; }
 -keep class !org.telegram.messenger.R,!org.telegram.messenger.R$*,org.telegram.messenger.* { *; }
 -keep class org.telegram.messenger.R
 -keep class org.telegram.messenger.R$* { public static <fields>; }

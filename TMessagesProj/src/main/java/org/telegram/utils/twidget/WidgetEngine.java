@@ -23,6 +23,11 @@ abstract class WidgetEngine {
         return isolated ? WidgetRemoteEngine.INSTANCE : LOCAL;
     }
 
+    /** Background prewarm / autoplay guard: respects ExteraConfig.autoRunWidgets (default false). */
+    static boolean isAutoPrewarmAllowed() {
+        return com.exteragram.messenger.ExteraConfig.getAutoRunWidgets();
+    }
+
     static void conformance(boolean enabled) {
         conformance = enabled;
     }

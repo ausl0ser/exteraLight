@@ -36,6 +36,9 @@ import androidx.annotation.Keep;
 import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 
+import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.utils.ui.material.Material3Tokens;
 import com.exteragram.messenger.utils.ui.material.SwitchUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -71,6 +74,7 @@ public class Switch extends View implements Theme.Colorable {
     private ObjectAnimator checkAnimator;
     private SpringAnimation checkSpringAnimator;
     private ObjectAnimator iconAnimator;
+    private SpringAnimation iconSpringAnimator;
 
     private boolean attachedToWindow;
     private boolean isChecked;
@@ -183,6 +187,13 @@ public class Switch extends View implements Theme.Colorable {
             iconAnimator.cancel();
             iconAnimator = null;
         }
+        if (iconSpringAnimator != null) {
+            iconSpringAnimator.cancel();
+        }
+    }
+
+    private boolean isIconAnimating() {
+        return iconAnimator != null || (iconSpringAnimator != null && iconSpringAnimator.isRunning());
     }
 
     public void setDrawIconType(int type) {
@@ -295,6 +306,24 @@ public class Switch extends View implements Theme.Colorable {
     }
 
     private void animateIcon(boolean newCheckedState) {
+        cancelIconAnimator();
+        if (ExteraConfig.getNewSwitchStyle() && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()) {
+            if (iconSpringAnimator == null) {
+                iconSpringAnimator = Material3Tokens.createSpring(
+                        Material3Tokens.EFFECTS_DAMPING,
+                        Material3Tokens.EFFECTS_STIFFNESS,
+                        Material3Tokens.MIN_VISIBLE_CHANGE,
+                        this::setIconProgress
+                );
+                iconSpringAnimator.addEndListener((animation, canceled, value, velocity) -> {
+                    if (!canceled) {
+                        invalidate();
+                    }
+                });
+            }
+            Material3Tokens.animate(iconSpringAnimator, iconProgress, newCheckedState ? 1f : 0f);
+            return;
+        }
         iconAnimator = ObjectAnimator.ofFloat(this, "iconProgress", newCheckedState ? 1 : 0);
         iconAnimator.setDuration(200);
         iconAnimator.addListener(new AnimatorListenerAdapter() {
@@ -316,6 +345,11 @@ public class Switch extends View implements Theme.Colorable {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attachedToWindow = false;
+        boolean wasIconAnimating = isIconAnimating();
+        cancelIconAnimator();
+        if (wasIconAnimating) {
+            setIconProgress(drawIconType == 0 ? 1.0f : 0.0f);
+        }
         destroyBitmaps();
     }
 
@@ -628,7 +662,7 @@ public class Switch extends View implements Theme.Colorable {
 
             if (newStyle) {
                 float withIconProgress;
-                if (drawIconType == 1 || drawIconType == 2 || iconAnimator != null) {
+                if (drawIconType == 1 || drawIconType == 2 || isIconAnimating()) {
                     withIconProgress = 1f;
                 } else {
                     withIconProgress = iconDrawable != null ? animatorIconVisibility.getFloatValue() : 0f;
@@ -686,7 +720,7 @@ public class Switch extends View implements Theme.Colorable {
                     endX = startX + dp(7);
                     endY = startY - dp(7);
                     canvasToDraw.drawLine(startX, startY, endX, endY, paint2);
-                } else if (drawIconType == 2 || iconAnimator != null) {
+                } else if (drawIconType == 2 || isIconAnimating()) {
                     float iconAnimAlpha = (1.0f - iconProgress);
                     paint2.setAlpha((int) (255 * iconAnimAlpha));
                     paint2.setStrokeWidth(newStyle ? SwitchUiHelper.getIconStrokeWidth() : dp(2));

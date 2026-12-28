@@ -20,18 +20,23 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 
-public class EmptyTextProgressView extends FrameLayout {
+public class EmptyTextProgressView extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
 
     private final Theme.ResourcesProvider resourcesProvider;
+    private final boolean managedProgressView;
     private TextView textView;
     private LinearLayout textViewLayout;
     private View progressView;
+    private int customProgressColor;
     private RLottieImageView lottieImageView;
     private boolean inLayout;
     private int showAtPos;
@@ -47,10 +52,16 @@ public class EmptyTextProgressView extends FrameLayout {
     public EmptyTextProgressView(Context context, View progressView, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.resourcesProvider = resourcesProvider;
+        this.managedProgressView = (progressView == null);
 
         if (progressView == null) {
-            progressView = new RadialProgressView(context);
-            addView(progressView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            if (ExteraLightStyleConfig.getMorphingLoadersEnabled()) {
+                progressView = new com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView(context, resourcesProvider);
+                addView(progressView, LayoutHelper.createFrame(44, 44));
+            } else {
+                progressView = new RadialProgressView(context);
+                addView(progressView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            }
         } else {
             addView(progressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
@@ -122,9 +133,71 @@ public class EmptyTextProgressView extends FrameLayout {
     }
 
     public void setProgressBarColor(int color) {
+        customProgressColor = color;
         if (progressView instanceof RadialProgressView) {
             ((RadialProgressView) progressView).setProgressColor(color);
+        } else if (progressView instanceof com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView) {
+            ((com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView) progressView).setCustomColor(color);
         }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        NotificationCenter.getGlobalInstance().addObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
+        syncManagedProgressView();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED) {
+            syncManagedProgressView();
+        }
+    }
+
+    private void syncManagedProgressView() {
+        if (!managedProgressView || progressView == null) {
+            return;
+        }
+        boolean wantMorph = ExteraLightStyleConfig.getMorphingLoadersEnabled();
+        boolean isMorph = progressView instanceof com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView;
+        if (wantMorph == isMorph) {
+            return;
+        }
+        int prevVis = progressView.getVisibility();
+        float prevAlpha = progressView.getAlpha();
+        float prevScaleX = progressView.getScaleX();
+        float prevScaleY = progressView.getScaleY();
+        removeView(progressView);
+
+        View replacement;
+        if (wantMorph) {
+            com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView morph =
+                    new com.exteragram.messenger.exterabox.Md3ExpressiveShapeMorphView(getContext(), resourcesProvider);
+            if (customProgressColor != 0) {
+                morph.setCustomColor(customProgressColor);
+            }
+            addView(morph, 0, LayoutHelper.createFrame(44, 44));
+            replacement = morph;
+        } else {
+            RadialProgressView radial = new RadialProgressView(getContext());
+            if (customProgressColor != 0) {
+                radial.setProgressColor(customProgressColor);
+            }
+            addView(radial, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            replacement = radial;
+        }
+        replacement.setVisibility(prevVis);
+        replacement.setAlpha(prevAlpha);
+        replacement.setScaleX(prevScaleX);
+        replacement.setScaleY(prevScaleY);
+        progressView = replacement;
     }
 
     public void setTopImage(int resId) {

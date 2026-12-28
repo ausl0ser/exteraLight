@@ -20,6 +20,8 @@ import static org.telegram.messenger.MessageObject.getMedia;
 import static org.telegram.messenger.MessageObject.replaceWithLink;
 
 import android.animation.Animator;
+import com.exteragram.messenger.ayulight.AyuLightConfig;
+import com.exteragram.messenger.ayulight.AyuLightDatabase;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.Keyframe;
@@ -1843,6 +1845,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private String currentNameString;
     private Object currentNameStatus;
     private long currentNameBotVerificationId;
+    private BadgeDTO currentNameSecondaryBadge;
     private boolean currentNameBotVerificationIsBadge;
     private String nameStatusSlug;
     public AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable currentNameStatusDrawable;
@@ -1882,6 +1885,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private int lastSendState;
     private int lastDeleteDate;
+    private boolean isAyuDeletedMessage;
+    private String lastAyuDeletedLabel;
+    private int lastAyuDeletedColor;
+    private SpannableStringBuilder lastAyuDeletedSpan;
+    private int lastAyuEditCount;
+    private int lastAyuEditColor;
+    private SpannableStringBuilder lastAyuEditSpan;
     private int lastViewsCount;
     private int lastRepliesCount;
     private float selectedBackgroundProgress;
@@ -2041,7 +2051,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         };
         seekBar.setDelegate(this);
-        seekBar.setWavy(ExteraConfig.getNewPlayerStyle());
+        seekBar.setWavy(ExteraConfig.getNewPlayerStyle() || com.exteragram.messenger.exteralight.ExteraLightStyleConfig.getWavySeekbarEnabled());
         seekBarWaveform = new SeekBarWaveform(context);
         seekBarWaveform.setDelegate(this);
         seekBarWaveform.setParentView(this);
@@ -14826,10 +14836,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
 
             if (botDraftTypingAnimator != null && botDraftTypingAnimator.isRunning()) {
-                drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, 1, true, false, false);
+                drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, getAyuDeletedTextAlpha(), true, getAyuDeletedTextAlpha() < 1f, false);
             } else {
-                drawMessageText(textX, textY, canvas, transitionParams.animateOutTextBlocks, transitionParams.animateOutTextXOffset, false, (1.0f - transitionParams.animateChangeProgress), true, false, false);
-                drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, transitionParams.animateChangeProgress, true, false, false);
+                final float ayuAlpha = getAyuDeletedTextAlpha();
+                drawMessageText(textX, textY, canvas, transitionParams.animateOutTextBlocks, transitionParams.animateOutTextXOffset, false, (1.0f - transitionParams.animateChangeProgress) * ayuAlpha, true, ayuAlpha < 1f, false);
+                drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, transitionParams.animateChangeProgress * ayuAlpha, true, ayuAlpha < 1f, false);
             }
             canvas.restore();
         } else if (transitionParams.animateLinkAbove && currentBackgroundDrawable != null) {
@@ -14862,10 +14873,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 AndroidUtilities.rectTmp.right -= dp(4);
             }
             canvas.clipRect(AndroidUtilities.rectTmp.left, this.textY, AndroidUtilities.rectTmp.right, this.textY + currentMessageObject.textHeight(transitionParams) + dp(4));
-            drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, 1.0f, true, false, false);
+            drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, getAyuDeletedTextAlpha(), true, getAyuDeletedTextAlpha() < 1f, false);
             canvas.restore();
         } else {
-            drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, 1.0f, true, false, false);
+            drawMessageText(textX, textY, canvas, currentMessageObject.textLayoutBlocks, currentMessageObject.textXOffset, true, getAyuDeletedTextAlpha(), true, getAyuDeletedTextAlpha() < 1f, false);
         }
     }
 
@@ -16698,7 +16709,38 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             additionalDrawableWidth = Theme.chat_pencilIconDrawable.getIntrinsicWidth();
         }
 
-        currentTimeString = new SpannableStringBuilder(timeString);
+        currentTimeString = new SpannableStringBuilder();
+        isAyuDeletedMessage = messageObject.deleted || AyuLightDatabase.getInstance(currentAccount).isDeleted(messageObject.getDialogId(), messageObject.getId());
+        if (AyuLightConfig.getSaveEditHistory()) {
+            int editHistCount = AyuLightDatabase.getInstance(currentAccount).getEditHistoryCount(messageObject.getDialogId(), messageObject.getId());
+            if (editHistCount > 0) {
+                int editColor = resolveAyuStatusSpanColor(messageObject, true);
+                if (lastAyuEditSpan == null || editHistCount != lastAyuEditCount || editColor != lastAyuEditColor) {
+                    lastAyuEditCount = editHistCount;
+                    lastAyuEditColor = editColor;
+                    String editLabel = "✎" + editHistCount;
+                    SpannableStringBuilder editSpan = new SpannableStringBuilder(editLabel);
+                    editSpan.setSpan(new android.text.style.ForegroundColorSpan(editColor), 0, editLabel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    editSpan.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, editLabel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    lastAyuEditSpan = editSpan;
+                }
+                currentTimeString.append(lastAyuEditSpan).append(" · ");
+            }
+        }
+        if (AyuLightConfig.getShowDeletedMark() && isAyuDeletedMessage) {
+            String delLabel = AyuLightConfig.getDeletedMarkText();
+            int delColor = resolveAyuStatusSpanColor(messageObject, false);
+            if (lastAyuDeletedSpan == null || delColor != lastAyuDeletedColor || !delLabel.equals(lastAyuDeletedLabel)) {
+                lastAyuDeletedLabel = delLabel;
+                lastAyuDeletedColor = delColor;
+                SpannableStringBuilder delSpan = new SpannableStringBuilder(delLabel);
+                delSpan.setSpan(new android.text.style.ForegroundColorSpan(delColor), 0, delLabel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                delSpan.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, delLabel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                lastAyuDeletedSpan = delSpan;
+            }
+            currentTimeString.append(lastAyuDeletedSpan).append(" · ");
+        }
+        currentTimeString.append(timeString);
         if (currentMessageObject.isStakedDice()) {
             currentTimeString = SpannableStringBuilder.valueOf(TextUtils.concat("💎", StarsIntroActivity.formatTON(currentMessageObject.getStakedDiceAmount()), "  ", currentTimeString));
             currentTimeString = StarsIntroActivity.replaceDiamond(currentTimeString, 0.55f, null, 0, dp(-.33f), 1.05f);
@@ -17131,6 +17173,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             currentNameStatus = null;
             nameStatusSlug = null;
             currentNameBotVerificationId = 0;
+            currentNameSecondaryBadge = null;
             currentNameBotVerificationIsBadge = false;
             if (messageObject.customName != null) {
                 currentNameString = messageObject.customName;
@@ -17138,8 +17181,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 currentNameString = getAuthorName();
                 currentNameStatus = getAuthorStatus();
                 BadgeDTO secondaryBadge = getAuthorSecondaryBadge();
-                if (secondaryBadge != null && currentNameStatus != null && !(currentNameStatus instanceof BadgeDTO)) {
-                    currentNameBotVerificationId = secondaryBadge.getDocumentId();
+                if (secondaryBadge != null && currentNameStatus != null && (!(currentNameStatus instanceof BadgeDTO) || BadgesController.INSTANCE.getDualSecondaryBadge(getOnlineStatusUser()) != null)) {
+                    currentNameSecondaryBadge = secondaryBadge;
+                    currentNameBotVerificationId = secondaryBadge.getDocumentId() != 0 ? secondaryBadge.getDocumentId() : -1L;
                     currentNameBotVerificationIsBadge = true;
                 } else {
                     currentNameBotVerificationId = getAuthorBotVerificationId();
@@ -17302,11 +17346,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 } else if (currentNameStatus instanceof Long) {
                     currentNameStatusDrawable.set((long) currentNameStatus, false);
                 } else if (currentNameStatus instanceof BadgeDTO badge) {
-                    currentNameStatusDrawable.set(badge.getDocumentId(), false);
+                    BadgesController.applyBadgeToDrawable(currentNameStatusDrawable, badge, false);
                 } else if (currentNameStatus instanceof Drawable) {
                     currentNameStatusDrawable.set((Drawable) currentNameStatus, false);
+                    currentNameStatusDrawable.setParticles(false, false, 5);
                 }
-                currentNameStatusDrawable.setParticles(currentNameStatus instanceof BadgeDTO, false, 5);
             }
             if (currentNameEmojiStatusDrawable == null && currentNameBotVerificationId != 0) {
                 currentNameEmojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, true, dp(18));
@@ -17317,10 +17361,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (currentNameEmojiStatusDrawable != null) {
                 if (currentNameBotVerificationId == 0) {
                     currentNameEmojiStatusDrawable.set((Drawable) null, false);
+                    currentNameEmojiStatusDrawable.setParticles(false, false, 5);
+                } else if (currentNameSecondaryBadge != null) {
+                    BadgesController.applyBadgeToDrawable(currentNameEmojiStatusDrawable, currentNameSecondaryBadge, false);
                 } else {
                     currentNameEmojiStatusDrawable.set(currentNameBotVerificationId, false);
+                    currentNameEmojiStatusDrawable.setParticles(currentNameBotVerificationIsBadge, false, 5);
                 }
-                currentNameEmojiStatusDrawable.setParticles(currentNameBotVerificationIsBadge, false, 5);
             }
             if (currentNameString.length() == 0) {
                 currentNameString = null;
@@ -18944,7 +18991,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
 
-        final int sponosoredAlpha = (int) (255 * (1f - isSponsoredMessageHidden.getFloatValue()));
+        int sponosoredAlpha = (int) (255 * (1f - isSponsoredMessageHidden.getFloatValue()));
         if (sponosoredAlpha == 0) {
             return;
         }
@@ -19123,7 +19170,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             drawOverlays(canvas);
         }
         if ((drawTime || !mediaBackground) && !forceNotDrawTime && !transitionParams.animateBackgroundBoundsInner && !(enterTransitionInProgress && !currentMessageObject.isVoice()) && (!currentMessageObject.isQuickReply() || currentMessageObject.isSendError())) {
-            drawTime(canvas, 1f, false);
+            drawTime(canvas, getAyuDeletedTextAlpha(), false);
         }
 
         if ((controlsAlpha != 1.0f || timeAlpha != 1.0f) && currentMessageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
@@ -19542,23 +19589,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (fromParent) {
                 alphaInternal *= getAlpha();
             }
+            final float ayuBgAlpha = (isAyuDeletedMessage && AyuLightConfig.getTranslucentDeletedMessages()) ? 0.56f : 1f;
+            final float bubbleAlpha = alphaInternal * ayuBgAlpha;
             if (hasSelectionOverlay()) {
-//                if ((isPressed() && isCheckPressed || !isCheckPressed && isPressed) && !textIsSelectionMode()) {
-//                    currentSelectedBackgroundAlpha = 1f;
-//                    currentBackgroundSelectedDrawable.setAlpha((int) (255 * alphaInternal));
-//                    currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams);
-//                } else {
                 currentSelectedBackgroundAlpha = 0;
-                currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
+                currentBackgroundDrawable.setAlpha((int) (255 * bubbleAlpha));
                 currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
-//                }
                 if (currentBackgroundShadowDrawable != null && currentPosition == null) {
-                    currentBackgroundShadowDrawable.setAlpha((int) (255 * alphaInternal));
+                    currentBackgroundShadowDrawable.setAlpha((int) (255 * bubbleAlpha));
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
             } else {
                 if (isHighlightedAnimated) {
-                    currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
+                    currentBackgroundDrawable.setAlpha((int) (255 * bubbleAlpha));
                     currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
                     currentSelectedBackgroundAlpha = getHighlightAlpha();
                     if (currentPosition == null) {
@@ -19566,7 +19609,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         currentBackgroundSelectedDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
                     }
                 } else if (selectedBackgroundProgress != 0 && (currentMessageObject == null || !currentMessageObject.preview) && !(currentMessagesGroup != null && currentMessagesGroup.isDocuments)) {
-                    currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
+                    currentBackgroundDrawable.setAlpha((int) (255 * bubbleAlpha));
                     currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
                     currentSelectedBackgroundAlpha = selectedBackgroundProgress;
                     currentBackgroundSelectedDrawable.setAlpha((int) (currentSelectedBackgroundAlpha * alphaInternal * 255));
@@ -19578,7 +19621,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     if (isDrawSelectionBackground() && quoteHighlight == null && (currentPosition == null || currentMessageObject.isMusic() || currentMessageObject.isDocument() || getBackground() != null)) {
                         if (currentPosition != null) {
                             canvas.save();
-//                            canvas.clipRect(0, 0, getMeasuredWidth(), getMeasuredHeight());
                         }
                         currentSelectedBackgroundAlpha = 1f;
                         currentBackgroundSelectedDrawable.setAlpha((int) (255 * alphaInternal));
@@ -19588,12 +19630,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         }
                     } else {
                         currentSelectedBackgroundAlpha = 0;
-                        currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
+                        currentBackgroundDrawable.setAlpha((int) (255 * bubbleAlpha));
                         currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams, widePosts);
                     }
                 }
                 if (currentBackgroundShadowDrawable != null && currentPosition == null) {
-                    currentBackgroundShadowDrawable.setAlpha((int) (255 * alphaInternal));
+                    currentBackgroundShadowDrawable.setAlpha((int) (255 * bubbleAlpha));
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
 
@@ -22937,10 +22979,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     captionYBottom = totalHeight - captionHeight - dp(drawPinnedTop ? 9 : 10) - (drawCommentButton && drawSideButton != 3 ? getCommentButtonHeight() : 0) - (!reactionsLayoutInBubble.isEmpty && !reactionsLayoutInBubble.isSmall ? reactionsLayoutInBubble.totalHeight : 0);
                     captionYTop = dp(9);
                 }
-                drawMessageText(captionX, captionAbove ? captionYBottom : captionYTop, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, alpha * (1f - transitionParams.animateChangeProgress), true, false, true);
-                drawMessageText(captionX, captionAbove ? captionYTop : captionYBottom, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, alpha * transitionParams.animateChangeProgress, true, false, true);
+                final float ayuCapAlpha = alpha * getAyuDeletedTextAlpha();
+                drawMessageText(captionX, captionAbove ? captionYBottom : captionYTop, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, ayuCapAlpha * (1f - transitionParams.animateChangeProgress), true, false, true);
+                drawMessageText(captionX, captionAbove ? captionYTop : captionYBottom, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, ayuCapAlpha * transitionParams.animateChangeProgress, true, false, true);
             } else {
-                drawMessageText(captionX, captionY, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, alpha, true, false, true);
+                drawMessageText(captionX, captionY, canvas, captionLayout.textLayoutBlocks, captionLayout.textXOffset, origin, alpha * getAyuDeletedTextAlpha(), true, false, true);
             }
         }
         if (restore != Integer.MIN_VALUE) {
@@ -25512,6 +25555,25 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return alphaInternal;
         }
         return super.getAlpha();
+    }
+
+    private float getAyuDeletedTextAlpha() {
+        return (isAyuDeletedMessage && AyuLightConfig.getTranslucentDeletedMessages()) ? 0.58f : 1f;
+    }
+
+    private int resolveAyuStatusSpanColor(MessageObject messageObject, boolean isEdit) {
+        if (shouldDrawTimeOnMedia()) {
+            return getThemedColor(Theme.key_chat_mediaTimeText);
+        }
+        if (messageObject != null && messageObject.isOutOwner() && !isCompactLayout()) {
+            return getThemedColor(Theme.key_chat_outTimeText);
+        }
+        int preferred = getThemedColor(isEdit ? Theme.key_windowBackgroundWhiteBlueText4 : Theme.key_text_RedRegular);
+        int bg = getThemedColor(isCompactLayout() ? Theme.key_windowBackgroundWhite : Theme.key_chat_inBubble);
+        if (bg != 0 && ColorUtils.calculateContrast(ColorUtils.setAlphaComponent(preferred, 255), ColorUtils.setAlphaComponent(bg, 255)) < 3.0) {
+            return getThemedColor(Theme.key_chat_inTimeText);
+        }
+        return preferred;
     }
 
     @Override

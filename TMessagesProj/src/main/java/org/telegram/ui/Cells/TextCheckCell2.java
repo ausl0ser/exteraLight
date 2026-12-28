@@ -25,6 +25,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
 import com.exteragram.messenger.utils.ui.material.SwitchUiHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -131,6 +133,14 @@ public class TextCheckCell2 extends FrameLayout {
         addView(checkBox, LayoutHelper.createFrame(37, 40, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL, 22, 0, 22, 0));
 
         setClipChildren(false);
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        if (checkBox != null && (!pressed || (ExteraConfig.getNewSwitchStyle() && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled() && isEnabled() && checkBox.getVisibility() == VISIBLE))) {
+            checkBox.setDrawRipple(pressed);
+        }
+        super.setPressed(pressed);
     }
 
     @Override

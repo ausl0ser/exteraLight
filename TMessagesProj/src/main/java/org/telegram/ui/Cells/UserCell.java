@@ -721,11 +721,10 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
 
         ArrayList<Drawable> rightIcons = new ArrayList<>();
         var badge = BadgesController.INSTANCE.getBadge(currentUser);
+        var dualBadge = BadgesController.INSTANCE.getDualSecondaryBadge(currentUser);
 
         if (badge != null) {
-            emojiStatus2.set(badge.getDocumentId(), false);
-            emojiStatus2.setParticles(true, false);
-            emojiStatus2.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+            BadgesController.applyBadgeToDrawable(emojiStatus2, badge, false, Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
             rightIcons.add(emojiStatus2);
         }
 
@@ -741,6 +740,10 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
                 rightDrawable2 = rightIcons.get(0);
             }
         } else {
+            if (dualBadge != null) {
+                BadgesController.applyBadgeToDrawable(emojiStatus, dualBadge, false, Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+                rightIcons.add(emojiStatus);
+            }
             if (currentUser != null && MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
                 if (premiumDrawable == null) {
                     premiumDrawable = getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate();

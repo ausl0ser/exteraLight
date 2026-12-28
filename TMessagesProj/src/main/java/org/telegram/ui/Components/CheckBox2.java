@@ -131,7 +131,7 @@ public class CheckBox2 extends View {
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        info.setClassName("android.widget.Switch");
+        info.setClassName("android.widget.CheckBox");
         info.setCheckable(true);
         info.setChecked(isChecked());
     }

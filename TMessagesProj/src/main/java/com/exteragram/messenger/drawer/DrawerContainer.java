@@ -47,6 +47,8 @@ import com.exteragram.messenger.utils.ui.AccountsUiHelper;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.badges.BadgesController;
 import com.exteragram.messenger.components.supporter.SupporterBadgeEditSheet;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
 import com.exteragram.messenger.utils.AppUtils;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -151,7 +153,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         drawerWidth = calculateDrawerWidth();
 
         drawerPanel = new FrameLayout(context);
-        drawerPanel.setBackgroundColor(Theme.getColor(COLOR_KEY_DRAWER_BACKGROUND));
+        drawerPanel.setBackgroundColor(getDrawerBackgroundColor());
         drawerPanel.setTranslationX(-drawerWidth);
         addView(drawerPanel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT));
 
@@ -663,7 +665,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
 
         if (ExteraConfig.getImmersiveDrawerAnimation() && !AndroidUtilities.isTablet()) {
             alpha = (int) (MAX_ALPHA_IMMERSIVE * p);
-            int bgColor = Theme.getColor(COLOR_KEY_DRAWER_BACKGROUND);
+            int bgColor = getDrawerBackgroundColor();
             r = Color.red(bgColor);
             g = Color.green(bgColor);
             b = Color.blue(bgColor);
@@ -1280,6 +1282,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginMenuItemsUpdated);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.proxyPingUpdated);
+        NotificationCenter.getGlobalInstance().addObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
         notificationsRegistered = true;
     }
 
@@ -1305,6 +1308,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginMenuItemsUpdated);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxyPingUpdated);
+        NotificationCenter.getGlobalInstance().removeObserver(this, ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
         notificationsRegistered = false;
     }
 
@@ -1323,7 +1327,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
                 refreshAccountViews(account, mask);
             }
             menuView.updateUnreadCounters(UserConfig.selectedAccount);
-        } else if (id == NotificationCenter.didSetNewTheme) {
+        } else if (id == NotificationCenter.didSetNewTheme || id == ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED) {
             updateColors();
         } else if (id == NotificationCenter.themeAccentListUpdated) {
             AndroidUtilities.runOnUIThread(this::updateColors);
@@ -1353,8 +1357,14 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         }
     }
 
+    private int getDrawerBackgroundColor() {
+        return Theme.getColor(ModularSectionsConfig.getApplyDrawer()
+                ? Theme.key_windowBackgroundGray
+                : COLOR_KEY_DRAWER_BACKGROUND);
+    }
+
     private void updateColors() {
-        drawerPanel.setBackgroundColor(Theme.getColor(COLOR_KEY_DRAWER_BACKGROUND));
+        drawerPanel.setBackgroundColor(getDrawerBackgroundColor());
         headerView.updateColors();
         accountPickerView.updateColors();
         menuView.updateColors();

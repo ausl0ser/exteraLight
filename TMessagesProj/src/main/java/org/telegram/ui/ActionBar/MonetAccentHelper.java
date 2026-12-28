@@ -1,5 +1,6 @@
 package org.telegram.ui.ActionBar;
 
+import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.text.TextUtils;
@@ -7,28 +8,50 @@ import android.text.TextUtils;
 import androidx.annotation.Nullable;
 
 import com.exteragram.messenger.utils.ui.MonetUtils;
+import com.google.android.material.color.utilities.Hct;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SvgHelper;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.MotionBackgroundDrawable;
 
 import java.io.File;
+import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 
 public final class MonetAccentHelper {
 
     private static final String FALLBACK_PATTERN_SLUG = "__monet_default_pattern__";
-    private static final int MONET_PRIMARY_THEME_ACCENT_ID = 91;
+    public static final int MONET_CUSTOM_THEME_ACCENT_ID = 92;
+    public static final int MONET_PRIMARY_THEME_ACCENT_ID = 91;
     private static final int MONET_SECONDARY_THEME_ACCENT_ID = 90;
     private static final int MONET_TERTIARY_THEME_ACCENT_ID = 89;
+    private static final int MONET_PRIMARY_VIBRANT_ID = 88;
+    private static final int MONET_PRIMARY_PASTEL_ID = 87;
+    private static final int MONET_PRIMARY_DEEP_ID = 86;
+    private static final int MONET_SECONDARY_SOFT_ID = 85;
+    private static final int MONET_TERTIARY_WARM_ID = 84;
+    private static final int MONET_DUO_A1_A3_ID = 83;
+    private static final int MONET_DUO_A1_A2_ID = 82;
+    private static final int MONET_DUO_A3_A2_ID = 81;
+    private static final int MONET_MONO_NEUTRAL_ID = 80;
     private static final int[] ACCENT_IDS = {
             MONET_PRIMARY_THEME_ACCENT_ID,
             MONET_SECONDARY_THEME_ACCENT_ID,
-            MONET_TERTIARY_THEME_ACCENT_ID
+            MONET_TERTIARY_THEME_ACCENT_ID,
+            MONET_PRIMARY_VIBRANT_ID,
+            MONET_PRIMARY_PASTEL_ID,
+            MONET_PRIMARY_DEEP_ID,
+            MONET_SECONDARY_SOFT_ID,
+            MONET_TERTIARY_WARM_ID,
+            MONET_DUO_A1_A3_ID,
+            MONET_DUO_A1_A2_ID,
+            MONET_DUO_A3_A2_ID,
+            MONET_MONO_NEUTRAL_ID
     };
 
-    private static Bitmap fallbackPatternBitmap;
+    private static SoftReference<Bitmap> fallbackPatternBitmapRef;
     private static int fallbackPatternWidth;
     private static int fallbackPatternHeight;
 
@@ -39,8 +62,69 @@ public final class MonetAccentHelper {
         if (!isSupported() || themeInfo == null || themeInfo.themeAccentsMap == null || themeInfo.themeAccents == null) {
             return;
         }
+        MonetUtils.CustomMonetPalette custom = MonetUtils.getCustomPalette(themeInfo.getKey());
+        if (custom != null) {
+            ensureAccent(themeInfo, MONET_CUSTOM_THEME_ACCENT_ID, -1);
+        }
         for (int i = 0; i < ACCENT_IDS.length; i++) {
             ensureAccent(themeInfo, ACCENT_IDS[i], i);
+        }
+    }
+
+    public static void applyCustomMonetPalette(
+            Theme.ThemeInfo themeInfo,
+            boolean isNight,
+            String accentToken,
+            @Nullable String gradientToken,
+            @Nullable String wallpaperToken,
+            @Nullable String surfaceToken
+    ) {
+        if (!isSupported() || themeInfo == null) {
+            return;
+        }
+        MonetUtils.saveCustomPalette(themeInfo.getKey(), accentToken, gradientToken, wallpaperToken, surfaceToken);
+        if (themeInfo.themeAccentsMap == null || themeInfo.themeAccents == null) {
+            return;
+        }
+        Theme.ThemeAccent accent = themeInfo.themeAccentsMap.get(MONET_CUSTOM_THEME_ACCENT_ID);
+        if (accent == null) {
+            accent = new Theme.ThemeAccent();
+            accent.id = MONET_CUSTOM_THEME_ACCENT_ID;
+            accent.parentTheme = themeInfo;
+            themeInfo.themeAccentsMap.put(MONET_CUSTOM_THEME_ACCENT_ID, accent);
+            themeInfo.themeAccents.add(0, accent);
+            themeInfo.defaultAccentCount++;
+        }
+        fillAccentValues(themeInfo, accent, -1, true);
+        if (themeInfo.currentAccentId != MONET_CUSTOM_THEME_ACCENT_ID) {
+            themeInfo.setCurrentAccentId(MONET_CUSTOM_THEME_ACCENT_ID);
+        }
+        Theme.saveThemeAccents(themeInfo, true, false, true, false);
+        Theme.applyTheme(themeInfo, isNight);
+    }
+
+    public static void clearCustomMonetAccent(@Nullable Theme.ThemeInfo themeInfo, boolean isNight) {
+        clearCustomMonetAccent(themeInfo, isNight, true);
+    }
+
+    public static void clearCustomMonetAccent(@Nullable Theme.ThemeInfo themeInfo, boolean isNight, boolean applyTheme) {
+        if (themeInfo == null) {
+            return;
+        }
+        MonetUtils.clearCustomPalette(themeInfo.getKey());
+        if (themeInfo.themeAccentsMap != null && themeInfo.themeAccents != null) {
+            Theme.ThemeAccent removed = themeInfo.themeAccentsMap.get(MONET_CUSTOM_THEME_ACCENT_ID);
+            if (removed != null) {
+                themeInfo.themeAccentsMap.remove(MONET_CUSTOM_THEME_ACCENT_ID);
+                themeInfo.themeAccents.remove(removed);
+                if (themeInfo.defaultAccentCount > 0) {
+                    themeInfo.defaultAccentCount--;
+                }
+                Theme.saveThemeAccents(themeInfo, true, false, true, false);
+            }
+        }
+        if (applyTheme) {
+            Theme.applyTheme(themeInfo, isNight);
         }
     }
 
@@ -57,9 +141,15 @@ public final class MonetAccentHelper {
         if (accent == null) {
             return false;
         }
-        return accent.id == MONET_PRIMARY_THEME_ACCENT_ID
-                || accent.id == MONET_SECONDARY_THEME_ACCENT_ID
-                || accent.id == MONET_TERTIARY_THEME_ACCENT_ID;
+        if (accent.id == MONET_CUSTOM_THEME_ACCENT_ID) {
+            return true;
+        }
+        for (int id : ACCENT_IDS) {
+            if (accent.id == id) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean canEditAccent(@Nullable Theme.ThemeAccent accent) {
@@ -127,6 +217,10 @@ public final class MonetAccentHelper {
             return false;
         }
         boolean requiresPatternReload = false;
+        Theme.ThemeAccent customAccent = themeInfo.themeAccentsMap.get(MONET_CUSTOM_THEME_ACCENT_ID);
+        if (customAccent != null) {
+            requiresPatternReload |= fillAccentValues(themeInfo, customAccent, -1, true);
+        }
         for (int i = 0; i < ACCENT_IDS.length; i++) {
             Theme.ThemeAccent accent = themeInfo.themeAccentsMap.get(ACCENT_IDS[i]);
             if (accent != null) {
@@ -138,17 +232,73 @@ public final class MonetAccentHelper {
 
     private static boolean fillAccentValues(Theme.ThemeInfo themeInfo, Theme.ThemeAccent accent, int index, boolean invalidatePatternCache) {
         File oldWallpaperFile = accent.getPathToWallpaper();
-        int accentColor = MonetUtils.getSystemAccentColor(index, themeInfo.isDark());
+        boolean dark = themeInfo.isDark();
+        int accentColor;
+        int accentColor2 = 0;
+        int gradientColor1 = 0;
+        int gradientColor2 = 0;
+        int customWallpaperColor = 0;
+
+        if (accent.id == MONET_CUSTOM_THEME_ACCENT_ID) {
+            MonetUtils.CustomMonetPalette custom = MonetUtils.getCustomPalette(themeInfo.getKey());
+            if (custom != null) {
+                accentColor = MonetUtils.getColor(custom.getAccentToken());
+                if (custom.getGradientToken() != null) {
+                    gradientColor1 = MonetUtils.getColor(custom.getGradientToken());
+                    accentColor2 = gradientColor1;
+                }
+                if (custom.getWallpaperToken() != null) {
+                    customWallpaperColor = MonetUtils.getColor(custom.getWallpaperToken());
+                }
+            } else {
+                accentColor = MonetUtils.getSystemAccentColor(0, dark);
+            }
+        } else if (accent.id == MONET_PRIMARY_VIBRANT_ID) {
+            accentColor = MonetUtils.getColor(dark ? "a1_300" : "a1_500");
+        } else if (accent.id == MONET_PRIMARY_PASTEL_ID) {
+            accentColor = MonetUtils.getColor(dark ? "a1_100" : "a1_400");
+        } else if (accent.id == MONET_PRIMARY_DEEP_ID) {
+            accentColor = MonetUtils.getColor(dark ? "a1_400" : "a1_700");
+        } else if (accent.id == MONET_SECONDARY_SOFT_ID) {
+            accentColor = MonetUtils.getColor(dark ? "a2_100" : "a2_500");
+        } else if (accent.id == MONET_TERTIARY_WARM_ID) {
+            accentColor = MonetUtils.getColor(dark ? "a3_300" : "a3_500");
+        } else if (accent.id == MONET_DUO_A1_A3_ID) {
+            accentColor = MonetUtils.getColor(dark ? "m3_primary_d" : "m3_primary_l");
+            gradientColor1 = MonetUtils.getColor(dark ? "m3_tertiary_d" : "m3_tertiary_l");
+            accentColor2 = gradientColor1;
+        } else if (accent.id == MONET_DUO_A1_A2_ID) {
+            accentColor = MonetUtils.getColor(dark ? "m3_primary_d" : "m3_primary_l");
+            gradientColor1 = MonetUtils.getColor(dark ? "m3_secondary_d" : "m3_secondary_l");
+            accentColor2 = gradientColor1;
+        } else if (accent.id == MONET_DUO_A3_A2_ID) {
+            accentColor = MonetUtils.getColor(dark ? "m3_tertiary_d" : "m3_tertiary_l");
+            gradientColor1 = MonetUtils.getColor(dark ? "m3_secondary_d" : "m3_secondary_l");
+            accentColor2 = gradientColor1;
+        } else if (accent.id == MONET_MONO_NEUTRAL_ID) {
+            accentColor = MonetUtils.getColor(dark ? "n1_300" : "n1_700");
+        } else {
+            accentColor = MonetUtils.getSystemAccentColor(index, dark);
+        }
+
+        if (accentColor == 0) {
+            accentColor = MonetUtils.getSystemAccentColor(0, dark);
+        }
+
         Theme.ThemeAccent sourceAccent = getSourceAccent(themeInfo, accent.id);
 
         accent.accentColor = accentColor;
-        accent.accentColor2 = 0;
+        accent.accentColor2 = accentColor2;
         accent.myMessagesAccentColor = accentColor;
-        accent.myMessagesGradientAccentColor1 = 0;
-        accent.myMessagesGradientAccentColor2 = 0;
+        accent.myMessagesGradientAccentColor1 = gradientColor1;
+        accent.myMessagesGradientAccentColor2 = gradientColor2;
         accent.myMessagesGradientAccentColor3 = 0;
         accent.myMessagesAnimated = false;
-        fillWallpaperValues(themeInfo, accent, sourceAccent, accentColor);
+        if (customWallpaperColor != 0) {
+            fillWallpaperValues(themeInfo, accent, sourceAccent, customWallpaperColor);
+        } else {
+            fillWallpaperValues(themeInfo, accent, sourceAccent, accentColor);
+        }
         if (sourceAccent != null && !TextUtils.isEmpty(sourceAccent.patternSlug)) {
             accent.patternSlug = sourceAccent.patternSlug;
             accent.patternIntensity = sourceAccent.patternIntensity;
@@ -167,6 +317,61 @@ public final class MonetAccentHelper {
             deleteCachedWallpaper(accent.getPathToWallpaper());
         }
         return invalidatePatternCache && hasRemotePatternWallpaper(accent);
+    }
+
+    @SuppressLint("RestrictedApi")
+    public static void applyCustomSurfacesIfNeeded(
+            @Nullable Theme.ThemeInfo parentTheme,
+            @Nullable Theme.ThemeAccent accent,
+            @Nullable android.util.SparseIntArray currentColors,
+            boolean isDarkTheme
+    ) {
+        if (!isSupported() || parentTheme == null || accent == null || currentColors == null) {
+            return;
+        }
+        if (accent.id != MONET_CUSTOM_THEME_ACCENT_ID) {
+            return;
+        }
+        MonetUtils.CustomMonetPalette custom = MonetUtils.getCustomPalette(parentTheme.getKey());
+        if (custom == null || custom.getSurfaceToken() == null) {
+            return;
+        }
+        int tintColor = MonetUtils.getColor(custom.getSurfaceToken());
+        if (tintColor == 0 && !"mBlack".equals(custom.getSurfaceToken())) {
+            return;
+        }
+        final boolean isAmoled = "mBlack".equals(custom.getSurfaceToken()) && isDarkTheme;
+        final Hct tintHct = Hct.fromInt(isAmoled ? 0xFF000000 : tintColor);
+        final double hue = tintHct.getHue();
+        final double chroma = isAmoled ? Math.min(4.0, tintHct.getChroma()) : Math.min(10.0, tintHct.getChroma());
+
+        final int surfaceBase;
+        final int surfaceElevated;
+        final int surfaceHigh;
+        if (isAmoled) {
+            surfaceBase = 0xFF000000;
+            surfaceElevated = Hct.from(hue, chroma, 4.2).toInt();
+            surfaceHigh = Hct.from(hue, chroma, 7.2).toInt();
+        } else if (isDarkTheme) {
+            surfaceBase = Hct.from(hue, chroma, 6.0).toInt();
+            surfaceElevated = Hct.from(hue, chroma, 12.0).toInt();
+            surfaceHigh = Hct.from(hue, chroma, 17.0).toInt();
+        } else {
+            surfaceBase = Hct.from(hue, chroma, 94.0).toInt();
+            surfaceElevated = Hct.from(hue, chroma, 100.0).toInt();
+            surfaceHigh = Hct.from(hue, chroma, 90.0).toInt();
+        }
+        currentColors.put(Theme.key_windowBackgroundWhite, surfaceElevated);
+        currentColors.put(Theme.key_windowBackgroundGray, surfaceBase);
+        currentColors.put(Theme.key_actionBarDefault, surfaceBase);
+        currentColors.put(Theme.key_actionBarBrowser, surfaceBase);
+        currentColors.put(Theme.key_actionBarActionModeDefault, surfaceHigh);
+        currentColors.put(Theme.key_actionBarDefaultSubmenuBackground, surfaceHigh);
+        currentColors.put(Theme.key_dialogBackground, surfaceElevated);
+        currentColors.put(Theme.key_dialogBackgroundGray, surfaceBase);
+        currentColors.put(Theme.key_chat_inBubble, surfaceElevated);
+        currentColors.put(Theme.key_chat_messagePanelBackground, surfaceElevated);
+        currentColors.put(Theme.key_chats_menuBackground, surfaceBase);
     }
 
     private static void fillWallpaperValues(Theme.ThemeInfo themeInfo, Theme.ThemeAccent accent, @Nullable Theme.ThemeAccent sourceAccent, int accentColor) {
@@ -207,8 +412,15 @@ public final class MonetAccentHelper {
     }
 
     private static void deleteCachedWallpaper(@Nullable File wallpaperFile) {
-        if (wallpaperFile != null && wallpaperFile.exists()) {
-            wallpaperFile.delete();
+        if (wallpaperFile != null) {
+            Utilities.globalQueue.postRunnable(() -> {
+                try {
+                    if (wallpaperFile.exists()) {
+                        wallpaperFile.delete();
+                    }
+                } catch (Exception ignored) {
+                }
+            });
         }
     }
 
@@ -235,17 +447,17 @@ public final class MonetAccentHelper {
             return;
         }
         if ("Monet Light".equals(themeInfo.name)) {
-            themeInfo.setPreviewBackgroundColor(MonetUtils.getColor("n1_10"));
-            themeInfo.setPreviewInColor(MonetUtils.getColor("n1_50"));
-            themeInfo.setPreviewOutColor(MonetUtils.getColor("a1_600"));
+            themeInfo.setPreviewBackgroundColor(MonetUtils.getColor("m3_surface_l"));
+            themeInfo.setPreviewInColor(MonetUtils.getColor("m3_surface_high_l"));
+            themeInfo.setPreviewOutColor(MonetUtils.getColor("m3_primary_l"));
         } else if ("Monet Dark".equals(themeInfo.name)) {
-            themeInfo.setPreviewBackgroundColor(MonetUtils.getColor("n1_900"));
-            themeInfo.setPreviewInColor(MonetUtils.getColor("n1_800"));
-            themeInfo.setPreviewOutColor(MonetUtils.getColor("a1_200"));
+            themeInfo.setPreviewBackgroundColor(MonetUtils.getColor("m3_surface_dim_d"));
+            themeInfo.setPreviewInColor(MonetUtils.getColor("m3_surface_high_d"));
+            themeInfo.setPreviewOutColor(MonetUtils.getColor("m3_primary_d"));
         } else if ("Monet Black".equals(themeInfo.name)) {
             themeInfo.setPreviewBackgroundColor(MonetUtils.getColor("mBlack"));
-            themeInfo.setPreviewInColor(MonetUtils.getColor("n1_800"));
-            themeInfo.setPreviewOutColor(MonetUtils.getColor("a1_200"));
+            themeInfo.setPreviewInColor(MonetUtils.getColor("m3_amoled_card"));
+            themeInfo.setPreviewOutColor(MonetUtils.getColor("m3_primary_container_d"));
         }
     }
 
@@ -253,15 +465,17 @@ public final class MonetAccentHelper {
         int width = Math.max(1, Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y));
         int height = Math.max(1, Math.max(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y));
         synchronized (MonetAccentHelper.class) {
-            if (fallbackPatternBitmap == null
-                    || fallbackPatternBitmap.isRecycled()
+            Bitmap cached = fallbackPatternBitmapRef != null ? fallbackPatternBitmapRef.get() : null;
+            if (cached == null
+                    || cached.isRecycled()
                     || fallbackPatternWidth != width
                     || fallbackPatternHeight != height) {
-                fallbackPatternBitmap = SvgHelper.getBitmap(R.raw.default_pattern, width, height, Color.BLACK);
+                cached = SvgHelper.getBitmap(R.raw.default_pattern, width, height, Color.BLACK);
+                fallbackPatternBitmapRef = new SoftReference<>(cached);
                 fallbackPatternWidth = width;
                 fallbackPatternHeight = height;
             }
-            return fallbackPatternBitmap;
+            return cached;
         }
     }
 }

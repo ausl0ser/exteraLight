@@ -17,11 +17,14 @@ package com.exteragram.messenger.plugins
 import android.app.Activity
 import android.content.SharedPreferences
 import android.graphics.drawable.Drawable
+import android.os.Process
+import android.os.SystemClock
 import android.text.TextUtils
 import androidx.core.content.edit
 import com.chaquo.python.PyObject
 import com.exteragram.hook.HookHandle
 import com.exteragram.messenger.editor
+import com.exteragram.messenger.exteralight.NativeExitCollector
 import com.exteragram.messenger.pinnedPlugins
 import com.exteragram.messenger.plugins.analyzer.AnalyzerUpdater
 import com.exteragram.messenger.plugins.hooks.EventHookRecord
@@ -36,6 +39,7 @@ import com.exteragram.messenger.plugins.catalog.PluginRepositoryLinks
 import com.exteragram.messenger.plugins.ui.PluginsActivity
 import com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet
 import com.exteragram.messenger.plugins.ui.components.SafeModeBottomSheet
+import com.exteragram.messenger.plugins.updates.sha256Hex
 import com.exteragram.messenger.plugins.utils.MenuContextBuilder
 import com.exteragram.messenger.plugins.utils.NativeCrashHandler
 import com.exteragram.messenger.plugins.utils.PluginsWatchdog
@@ -52,6 +56,7 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.DispatchQueue
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.InternalPathGuard
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.NotificationCenter
@@ -184,23 +189,59 @@ class PluginsController private constructor() : PluginsHooks {
             lifecycleGeneration.incrementAndGet()
         }
         NativeCrashHandler.checkAndHandleNativeCrash()
+        val exitSummary = NativeExitCollector.collectLatestExitIfNeeded(ApplicationLoader.applicationContext)
         watchdog.start()
         ensurePreferences()
 
+        pluginsDir = File(ApplicationLoader.getFilesDirFixed(), PluginsConstants.PLUGINS)
+        if (!pluginsDir.exists()) {
+            SimpliFiles.directory(pluginsDir).create()
+        }
+
+        val watchdogCrash = watchdog.consumePreviousWatchdogCrash()
+
         try {
             val hadCrash = preferences.getBoolean("had_crash", false)
+            val nativeCrashFlag = preferences.getBoolean(NativeCrashHandler.KEY_NATIVE_CRASH_DETECTED, false)
             val crashedPluginId = preferences.getString("crashed_plugin_id", null)
             val manualCrash =
                 crashedPluginId != null && crashedPluginId == "manual!" || startWithSafeMode
+            val hasNewExitCrash = exitSummary != null && exitSummary.isCrashOrAnr
 
-            preferences.edit().remove("had_crash").remove("crashed_plugin_id").apply()
+            preferences.edit()
+                .remove("had_crash")
+                .remove("crashed_plugin_id")
+                .remove(NativeCrashHandler.KEY_NATIVE_CRASH_DETECTED)
+                .apply()
 
-            if (hadCrash) {
+            val activePluginIds = collectActivePluginIdsFromPrefs()
+            val shouldSuspendForExitCrash =
+                hasNewExitCrash && !manualCrash && (activePluginIds.isNotEmpty() || nativeCrashFlag || watchdogCrash != null)
+
+            if (shouldSuspendForExitCrash) {
+                val suspended = suspendActivePlugins()
+                preferences.edit {
+                    putString(PREF_LAST_CRASH_SUMMARY_KEY, exitSummary?.summary)
+                }
+                editor.putBoolean(
+                    "pluginsSafeMode",
+                    true.also { pluginsSafeMode = true }).apply()
+                FileLog.w("ApplicationExitInfo crash/ANR detected (${exitSummary?.summary}); suspended ${suspended.size} plugin(s), enabling safe mode.")
+                AndroidUtilities.runOnUIThread({
+                    val fragment = LaunchActivity.getLastFragment()
+                    if (fragment != null) {
+                        SafeModeBottomSheet(fragment).show()
+                    }
+                }, 800)
+            } else if (hadCrash) {
                 if (crashedPluginId != null && !manualCrash) {
                     preferences.edit {
                         putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + crashedPluginId, false)
                     }
                 } else {
+                    if (nativeCrashFlag && !manualCrash && activePluginIds.isNotEmpty()) {
+                        suspendActivePlugins()
+                    }
                     editor.putBoolean(
                         "pluginsSafeMode",
                         true.also { pluginsSafeMode = true }).apply()
@@ -213,17 +254,30 @@ class PluginsController private constructor() : PluginsHooks {
                         }
                     }, 800)
                 }
+            } else if (watchdogCrash != null && watchdogCrash.autoDisabled && !manualCrash) {
+                preferences.edit {
+                    putString(PREF_LAST_CRASH_SUMMARY_KEY, "Watchdog disabled ${watchdogCrash.pluginId}")
+                }
+                editor.putBoolean(
+                    "pluginsSafeMode",
+                    startWithSafeMode.also { pluginsSafeMode = it }).apply()
+                AndroidUtilities.runOnUIThread({
+                    val fragment = LaunchActivity.getLastFragment()
+                    if (fragment != null) {
+                        BulletinFactory.of(fragment)
+                            .createSimpleBulletin(
+                                R.raw.error,
+                                "Плагин ${watchdogCrash.pluginId} отключён после повторных зависаний"
+                            )
+                            .show()
+                    }
+                }, 800)
             } else {
                 editor.putBoolean(
                     "pluginsSafeMode",
                     startWithSafeMode.also { pluginsSafeMode = it }).apply()
             }
         } catch (_: Exception) {
-        }
-
-        pluginsDir = File(ApplicationLoader.getFilesDirFixed(), PluginsConstants.PLUGINS)
-        if (!pluginsDir.exists()) {
-            SimpliFiles.directory(pluginsDir).create()
         }
 
         val engines = getEngines().values.toList()
@@ -427,10 +481,72 @@ class PluginsController private constructor() : PluginsHooks {
         }
     }
 
+    fun getSuspendedPlugins(): Set<String> {
+        ensurePreferences()
+        return preferences.getStringSet(PREF_SUSPENDED_PLUGINS_KEY, null)?.toSet() ?: emptySet()
+    }
+
+    fun getLastCrashSummary(): String? {
+        ensurePreferences()
+        return preferences.getString(PREF_LAST_CRASH_SUMMARY_KEY, null)
+    }
+
+    fun restoreSuspendedPlugins() {
+        ensurePreferences()
+        val suspended = getSuspendedPlugins()
+        preferences.edit {
+            for (pluginId in suspended) {
+                putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + pluginId, true)
+            }
+            remove(PREF_SUSPENDED_PLUGINS_KEY)
+            remove(PREF_LAST_CRASH_SUMMARY_KEY)
+        }
+        editor.putBoolean("pluginsSafeMode", false.also { pluginsSafeMode = false }).apply()
+        restart(false)
+    }
+
+    fun clearSuspendedPlugins() {
+        ensurePreferences()
+        preferences.edit {
+            remove(PREF_SUSPENDED_PLUGINS_KEY)
+            remove(PREF_LAST_CRASH_SUMMARY_KEY)
+        }
+    }
+
+    private fun collectActivePluginIdsFromPrefs(): Set<String> {
+        val result = HashSet<String>()
+        for ((key, value) in preferences.all) {
+            if (key.startsWith(PREF_PLUGIN_ENABLED_KEY_PREFIX) && value == true) {
+                val id = key.removePrefix(PREF_PLUGIN_ENABLED_KEY_PREFIX)
+                if (id.isNotEmpty()) {
+                    result.add(id)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun suspendActivePlugins(): Set<String> {
+        val active = collectActivePluginIdsFromPrefs()
+        if (active.isEmpty()) {
+            return emptySet()
+        }
+        val merged = HashSet(getSuspendedPlugins())
+        merged.addAll(active)
+        preferences.edit {
+            putStringSet(PREF_SUSPENDED_PLUGINS_KEY, merged)
+            for (pluginId in active) {
+                putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + pluginId, false)
+            }
+        }
+        return active
+    }
+
     fun deletePlugin(pluginId: String?, callback: Utilities.Callback<String>?) {
         runOnPluginsQueue {
             val engine = getPluginEngine(pluginId)
             if (engine != null && pluginId != null) {
+                PluginChannelUpdates.removePlugin(pluginId)
                 engine.deletePlugin(pluginId, callback)
             }
         }
@@ -495,6 +611,13 @@ class PluginsController private constructor() : PluginsHooks {
         }
 
         val file = File(params.filePath)
+        if (InternalPathGuard.isBlockedInternalPath(ApplicationLoader.applicationContext, params.filePath)) {
+            FileLog.w("Blocked plugin install from internal path: ${params.filePath}")
+            BulletinFactory.of(fragment)
+                .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.PluginInstallBlocked))
+                .show()
+            return
+        }
         if (!pluginsEngine) {
             BulletinFactory.of(fragment)
                 .createSimpleBulletin(
@@ -929,6 +1052,9 @@ class PluginsController private constructor() : PluginsHooks {
     fun executeOnAppEvent(eventType: String?) {
         if (eventType == PluginsConstants.APP_RESUME) {
             AnalyzerUpdater.check()
+            if (pluginsEngine && !pluginsSafeMode) {
+                PluginChannelUpdates.checkForUpdates(force = false)
+            }
         }
         if (!initialized || !isPluginEngineAvailable() || eventType == null) {
             return
@@ -1262,8 +1388,51 @@ class PluginsController private constructor() : PluginsHooks {
 
     companion object {
         const val PREF_PLUGIN_ENABLED_KEY_PREFIX = "plugin_enabled_"
+        const val PREF_SUSPENDED_PLUGINS_KEY = "suspended_plugins"
+        const val PREF_LAST_CRASH_SUMMARY_KEY = "last_crash_summary"
+        const val INSTALL_STAGING_DIR_NAME = "plugin_install_staging"
+        private const val INSTALL_STAGING_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+        private const val MAX_INSTALL_SNAPSHOT_BYTES = 64L * 1024L * 1024L
+        private val installSnapshotCounter = AtomicInteger()
+
         const val PLUGIN_FILE_ICON_NONE = -1
         const val PLUGIN_FILE_ICON_ID_START = 101
+
+        @JvmStatic
+        fun createInstallSnapshot(sourceFile: File): Pair<File, String>? {
+            val context = ApplicationLoader.applicationContext
+            if (InternalPathGuard.isBlockedInternalFile(context, sourceFile)) {
+                FileLog.w("Blocked plugin install snapshot from internal file: ${sourceFile.path}")
+                return null
+            }
+            if (!sourceFile.isFile) {
+                return null
+            }
+            val length = sourceFile.length()
+            if (length <= 0L || length > MAX_INSTALL_SNAPSHOT_BYTES) {
+                return null
+            }
+            val stagingDir = File(context.cacheDir, INSTALL_STAGING_DIR_NAME)
+            stagingDir.mkdirs()
+            val deadline = System.currentTimeMillis() - INSTALL_STAGING_MAX_AGE_MS
+            stagingDir.listFiles()?.forEach { candidate ->
+                if (candidate.lastModified() < deadline) {
+                    candidate.delete()
+                }
+            }
+            val ext = sourceFile.extension.ifEmpty { "plugin" }
+            val snapshotName = "${Process.myPid()}_${SystemClock.elapsedRealtimeNanos()}_${installSnapshotCounter.incrementAndGet()}.$ext"
+            val snapshotFile = File(stagingDir, snapshotName)
+            return try {
+                sourceFile.copyTo(snapshotFile, overwrite = true)
+                val fingerprint = snapshotFile.sha256Hex()
+                snapshotFile to fingerprint
+            } catch (e: Exception) {
+                snapshotFile.delete()
+                FileLog.e("Failed to create plugin install snapshot", e)
+                null
+            }
+        }
 
         private val enginesMap = ConcurrentHashMap<String, PluginsEngine>(
             mapOf(

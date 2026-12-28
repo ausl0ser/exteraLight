@@ -8,60 +8,55 @@
 
 package org.telegram.ui.Components;
 
+import static org.telegram.messenger.AndroidUtilities.dp;
+
 import android.animation.ObjectAnimator;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.graphics.PorterDuffXfermode;
-import androidx.annotation.Keep;
-import androidx.core.graphics.ColorUtils;
-
 import android.graphics.drawable.Drawable;
 import android.view.View;
+import android.view.ViewGroup;
 
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.FileLog;
+import androidx.annotation.Keep;
+import androidx.core.graphics.ColorUtils;
+import androidx.dynamicanimation.animation.SpringAnimation;
+
+import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+import com.exteragram.messenger.utils.ui.material.Material3Tokens;
+
 import org.telegram.messenger.Utilities;
-import org.telegram.ui.ActionBar.Theme;
 
 public class RadioButton extends View {
 
     private static Paint paint;
-    private static Paint eraser;
     private static Paint checkedPaint;
+    private static Paint stateLayerPaint;
 
     private int checkedColor;
     private int color;
 
     private float progress;
     private ObjectAnimator checkAnimator;
+    private SpringAnimation checkSpringAnimator;
 
     private boolean attachedToWindow;
     private boolean isChecked;
-    private int size = AndroidUtilities.dp(16);
+    private boolean drawRipple;
+    private int size = dp(16);
 
     public RadioButton(Context context) {
         super(context);
         if (paint == null) {
             paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setStrokeWidth(AndroidUtilities.dp(2));
+            paint.setStrokeWidth(dp(2));
             paint.setStyle(Paint.Style.STROKE);
             checkedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            eraser = new Paint(Paint.ANTI_ALIAS_FLAG);
-            eraser.setColor(0);
-            eraser.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            stateLayerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         }
-
-//        try {
-//            bitmap = Bitmap.createBitmap(AndroidUtilities.dp(size), AndroidUtilities.dp(size), Bitmap.Config.ARGB_4444);
-//            bitmapCanvas = new Canvas(bitmap);
-//        } catch (Throwable e) {
-//            FileLog.e(e);
-//        }
     }
 
     @Keep
@@ -117,13 +112,51 @@ public class RadioButton extends View {
         invalidate();
     }
 
-    private void cancelCheckAnimator() {
-        if (checkAnimator != null) {
-            checkAnimator.cancel();
+    public void setDrawRipple(boolean value) {
+        if (drawRipple == value) {
+            return;
+        }
+        drawRipple = value;
+        invalidate();
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        boolean changed = pressed != isPressed();
+        super.setPressed(pressed);
+        if (changed) {
+            invalidate();
         }
     }
 
+    private void cancelCheckAnimator() {
+        if (checkAnimator != null) {
+            checkAnimator.cancel();
+            checkAnimator = null;
+        }
+        if (checkSpringAnimator != null) {
+            checkSpringAnimator.cancel();
+        }
+    }
+
+    private boolean isCheckAnimating() {
+        return checkAnimator != null || (checkSpringAnimator != null && checkSpringAnimator.isRunning());
+    }
+
     private void animateToCheckedState(boolean newCheckedState) {
+        cancelCheckAnimator();
+        if (ExteraConfig.getNewSwitchStyle() && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()) {
+            if (checkSpringAnimator == null) {
+                checkSpringAnimator = Material3Tokens.createSpring(
+                        Material3Tokens.FAST_SPATIAL_DAMPING,
+                        Material3Tokens.FAST_SPATIAL_STIFFNESS,
+                        Material3Tokens.MIN_VISIBLE_CHANGE,
+                        this::setProgress
+                );
+            }
+            Material3Tokens.animate(checkSpringAnimator, progress, newCheckedState ? 1f : 0f);
+            return;
+        }
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
         checkAnimator.setDuration(200);
         checkAnimator.start();
@@ -139,6 +172,11 @@ public class RadioButton extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attachedToWindow = false;
+        boolean wasAnimating = isCheckAnimating();
+        cancelCheckAnimator();
+        if (wasAnimating) {
+            setProgress(isChecked ? 1.0f : 0.0f);
+        }
     }
 
     public void setChecked(boolean checked, boolean animated) {
@@ -161,44 +199,40 @@ public class RadioButton extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float circleProgress;
-        if (progress <= 0.5f) {
-            paint.setColor(color);
-            checkedPaint.setColor(color);
-            circleProgress = progress / 0.5f;
-        } else {
-            circleProgress = 2.0f - progress / 0.5f;
-            int r1 = Color.red(color);
-            int rD = (int) ((Color.red(checkedColor) - r1) * (1.0f - circleProgress));
-            int g1 = Color.green(color);
-            int gD = (int) ((Color.green(checkedColor) - g1) * (1.0f - circleProgress));
-            int b1 = Color.blue(color);
-            int bD = (int) ((Color.blue(checkedColor) - b1) * (1.0f - circleProgress));
-            int c = Color.rgb(r1 + rD, g1 + gD, b1 + bD);
-            paint.setColor(c);
-            checkedPaint.setColor(c);
+        final float cx = getMeasuredWidth() / 2f;
+        final float cy = getMeasuredHeight() / 2f;
+        final float clampedProgress = Utilities.clamp01(progress);
+        final int blendedColor = ColorUtils.blendARGB(color, checkedColor, clampedProgress);
+
+        if ((drawRipple || isPressed()) && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()) {
+            final int stateBase = isChecked ? checkedColor : color;
+            stateLayerPaint.setColor(ColorUtils.setAlphaComponent(stateBase, (int) (255 * Material3Tokens.PRESSED_STATE_LAYER_OPACITY)));
+            final float stateRad = (getParent() instanceof ViewGroup && !((ViewGroup) getParent()).getClipChildren())
+                    ? dp(18)
+                    : Math.min(getMeasuredWidth(), getMeasuredHeight()) / 2f;
+            canvas.drawCircle(cx, cy, stateRad, stateLayerPaint);
         }
-        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
-        float rad = size / 2 - (1 + circleProgress) * AndroidUtilities.density;
-        canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, rad, paint);
+
+        final float outerRad = size / 2f - dp(1);
+        paint.setStrokeWidth(dp(2));
+        paint.setColor(blendedColor);
+        canvas.drawCircle(cx, cy, outerRad, paint);
+
         if (icon == null) {
-            if (progress <= 0.5f) {
-                canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, (rad - AndroidUtilities.dp(1)), checkedPaint);
-                canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, (rad - AndroidUtilities.dp(1)) * (1.0f - circleProgress), eraser);
-            } else {
-                canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, size / 4 + (rad - AndroidUtilities.dp(1) - size / 4) * circleProgress, checkedPaint);
+            final float dotScale = Math.max(0f, Math.min(progress, 1.25f));
+            if (dotScale > 0.001f) {
+                final float innerRad = size / 4f;
+                checkedPaint.setColor(blendedColor);
+                canvas.drawCircle(cx, cy, innerRad * dotScale, checkedPaint);
             }
-        }
-        canvas.restore();
-        if (icon != null) {
-            final int finalIconColor = ColorUtils.blendARGB(color, checkedColor, Utilities.clamp(progress, 1, 0));
-            if (iconColor != finalIconColor) {
-                icon.setColorFilter(new PorterDuffColorFilter(iconColor = finalIconColor, PorterDuff.Mode.SRC_IN));
+        } else {
+            if (iconColor != blendedColor) {
+                icon.setColorFilter(new PorterDuffColorFilter(iconColor = blendedColor, PorterDuff.Mode.SRC_IN));
             }
             icon.setBounds(
-                    (int) (getWidth() / 2f  - icon.getIntrinsicWidth() / 2f),
+                    (int) (getWidth() / 2f - icon.getIntrinsicWidth() / 2f),
                     (int) (getHeight() / 2f - icon.getIntrinsicHeight() / 2f),
-                    (int) (getWidth() / 2f  + icon.getIntrinsicWidth() / 2f),
+                    (int) (getWidth() / 2f + icon.getIntrinsicWidth() / 2f),
                     (int) (getHeight() / 2f + icon.getIntrinsicHeight() / 2f)
             );
             icon.draw(canvas);

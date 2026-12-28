@@ -15,6 +15,7 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -63,6 +64,61 @@ public class AvatarDrawable extends Drawable {
     private boolean drawDeleted;
     private int avatarType;
     private float archivedAvatarProgress;
+    private android.graphics.Matrix md3ShaderMatrix;
+    private android.graphics.Matrix md3SavedShaderMatrix;
+    private android.graphics.Path md3TransitionPath;
+
+    private boolean tryDrawMd3AvatarShape(Canvas canvas, android.graphics.Paint backgroundPaint, float size) {
+        int avatarShape = com.exteragram.messenger.exteralight.ExteraLightStyleConfig.getAvatarShapeMode();
+        if (avatarShape == com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT
+                || size <= 0f
+                || roundRadius == 0
+                || (roundRadius > 0 && roundRadius < size * 0.30f)) {
+            return false;
+        }
+        int targetShape = com.exteragram.messenger.exteralight.Md3MorphMath.avatarModeToShape(avatarShape);
+        float half = size * 0.5f;
+        android.graphics.Path pathToDraw;
+        if (roundRadius > 0 && roundRadius < size * 0.45f
+                && targetShape != com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE) {
+            float t = Math.max(0f, Math.min(1f, (roundRadius - size * 0.30f) / (size * 0.15f)));
+            if (md3TransitionPath == null) {
+                md3TransitionPath = new android.graphics.Path();
+            }
+            com.exteragram.messenger.exteralight.Md3MorphMath.buildMorphedPath(
+                    md3TransitionPath, 0f, 0f, half,
+                    com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE,
+                    targetShape, t, 0f
+            );
+            pathToDraw = md3TransitionPath;
+        } else {
+            pathToDraw = com.exteragram.messenger.exteralight.Md3MorphMath.getSharedCenteredShapePath(targetShape, half);
+        }
+
+        android.graphics.Shader activeShader = backgroundPaint.getShader();
+        if (activeShader != null) {
+            if (md3SavedShaderMatrix == null) {
+                md3SavedShaderMatrix = new android.graphics.Matrix();
+            }
+            if (!activeShader.getLocalMatrix(md3SavedShaderMatrix)) {
+                md3SavedShaderMatrix.reset();
+            }
+            if (md3ShaderMatrix == null) {
+                md3ShaderMatrix = new android.graphics.Matrix();
+            }
+            md3ShaderMatrix.set(md3SavedShaderMatrix);
+            md3ShaderMatrix.postTranslate(-half, -half);
+            activeShader.setLocalMatrix(md3ShaderMatrix);
+        }
+        canvas.save();
+        canvas.translate(half, half);
+        canvas.drawPath(pathToDraw, backgroundPaint);
+        canvas.restore();
+        if (activeShader != null) {
+            activeShader.setLocalMatrix(md3SavedShaderMatrix);
+        }
+        return true;
+    }
     private float scaleSize = 1f;
     private StringBuilder stringBuilder = new StringBuilder(5);
     private int roundRadius = -1;
@@ -654,12 +710,14 @@ public class AvatarDrawable extends Drawable {
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
             AndroidUtilities.rectTmp.set(0, 0, size, size);
-            if (roundRadius == 0) {
-                canvas.drawRect(AndroidUtilities.rectTmp, backgroundPaint);
-            } else if (roundRadius > 0) {
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
-            } else {
-                canvas.drawCircle(size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint);
+            if (!tryDrawMd3AvatarShape(canvas, backgroundPaint, size)) {
+                if (roundRadius == 0) {
+                    canvas.drawRect(AndroidUtilities.rectTmp, backgroundPaint);
+                } else if (roundRadius > 0) {
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
+                } else {
+                    canvas.drawCircle(size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint);
+                }
             }
             if (rotate45Background) {
                 canvas.restore();
@@ -669,8 +727,10 @@ public class AvatarDrawable extends Drawable {
         if (avatarType == AVATAR_TYPE_ARCHIVED) {
             if (archivedAvatarProgress != 0) {
                 backgroundPaint.setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_avatar_backgroundArchived), alpha));
-                final float r = roundRadius >= 0 ? roundRadius : ExteraConfig.getAvatarCorners(size, true, false);
-                canvas.drawRoundRect(0, 0, size * archivedAvatarProgress, size * archivedAvatarProgress, r, r, backgroundPaint);
+                if (!tryDrawMd3AvatarShape(canvas, backgroundPaint, size * archivedAvatarProgress)) {
+                    final float r = roundRadius >= 0 ? roundRadius : ExteraConfig.getAvatarCorners(size, true, false);
+                    canvas.drawRoundRect(0, 0, size * archivedAvatarProgress, size * archivedAvatarProgress, r, r, backgroundPaint);
+                }
                 if (Theme.dialogs_archiveAvatarDrawableRecolored) {
                     Theme.dialogs_archiveAvatarDrawable.beginApplyLayerColors();
                     Theme.dialogs_archiveAvatarDrawable.setLayerColor("Arrow1", Theme.getNonAnimatedColor(Theme.key_avatar_backgroundArchived));

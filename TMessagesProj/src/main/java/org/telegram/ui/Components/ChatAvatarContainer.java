@@ -73,6 +73,7 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 
 import com.exteragram.messenger.api.dto.BadgeDTO;
+import com.exteragram.messenger.badges.BadgesController;
 import com.exteragram.messenger.utils.ui.ChatHeaderUiHelper;
 
 public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.Target, NotificationCenter.NotificationCenterDelegate, Theme.Colorable {
@@ -1063,9 +1064,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             rightDrawableIsScamOrVerified = true;
         }
         if (badge != null) {
-            emojiStatusDrawable2.set(badge.getDocumentId(), animated);
-            emojiStatusDrawable2.setParticles(true, false);
-            emojiStatusDrawable2.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
+            BadgesController.applyBadgeToDrawable(emojiStatusDrawable2, badge, animated, getThemedColor(Theme.key_profile_verifiedBackground));
             if (hasStatus && !statusIcons.isEmpty()) {
                 statusIcons.remove(statusIcons.size() - 1);
             }

@@ -98,6 +98,8 @@ import androidx.viewpager.widget.ViewPager;
 
 import com.exteragram.messenger.AvatarCornerType;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 import com.exteragram.messenger.export.ui.ExportPanelCell;
 import com.exteragram.messenger.export.ui.ExportUiHelper;
 import com.exteragram.messenger.config.BottomNavigationBar;
@@ -524,6 +526,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ValueAnimator contactsAlphaAnimator;
     private ViewPage[] viewPages;
     private ActionBarMenuItem passcodeItem;
+    private ActionBarMenuItem exteraBoxPingItem;
+    private com.exteragram.messenger.exteralight.ExteraBoxPingPillView exteraBoxPingPillView;
+    private com.exteragram.messenger.exterabox.ExteraBoxController.StateListener exteraBoxPingListener;
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
@@ -546,6 +551,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private int undoViewIndex;
     private UndoView[] undoView = new UndoView[2];
     private FilterTabsView filterTabsView;
+    private BlurredBackgroundDrawable filterTabsBlurredBg;
+    private boolean lastChipBarInit;
+    private boolean lastChipBarEnabled;
+    private int lastChipBarHeight;
+    private int lastChipListTopPad;
+    private float chipTabsScrollOffset = 0f;
+    private boolean lastModularInit;
+    private boolean lastModularEnabled;
+    private int lastModularMarginMode;
+    private boolean lastModularSeparatePinned;
+    private int lastModularRadiusDp;
+    private int lastModularBgColor;
+    private int lastModularCardColor;
     private boolean askingForPermissions;
     private int searchViewPagerIndex;
     @Nullable
@@ -946,8 +964,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (child == viewPages[0] || (viewPages.length > 1 && child == viewPages[1]) || child == topPanelLayout || child == filterTabsView) {
                 canvas.save();
 
-                final boolean doNotClip = child == topPanelLayout || child == filterTabsView;
-                if (!doNotClip) {
+                final boolean clipChipTabs = child == filterTabsView
+                        && com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled()
+                        && actionBar != null;
+                final boolean doNotClip = child == topPanelLayout || (child == filterTabsView && !clipChipTabs);
+                if (clipChipTabs) {
+                    canvas.clipRect(0, actionBar.getBottom(), getMeasuredWidth(), getMeasuredHeight());
+                } else if (!doNotClip) {
                     canvas.clipRect(0, -getY() + getActionBarTop() + getActionBarFullHeight(), getMeasuredWidth(), getMeasuredHeight());
                 }
                 if (slideFragmentProgress != 1f) {
@@ -1029,6 +1052,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
 
                 RecyclerView.ViewHolder holder = recyclerView.findViewHolderForLayoutPosition(firstItemPosition);
+                final float maxChipScroll = getChipTabsScrollMaxHeight();
                 if (holder != null) {
                     float visiblePartAfterScroll = recyclerView.getPaddingTop() - holder.itemView.getY();
                     if (visiblePartAfterScroll >= 0) {
@@ -1040,12 +1064,31 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             newTranslation = 0;
                         }
                         DialogsActivity.this.setScrollY(newTranslation);
+                        if (maxChipScroll > 0f) {
+                            chipTabsScrollOffset = -Utilities.clamp(visiblePartAfterScroll - maxScrollYOffset, maxChipScroll, 0f);
+                        } else {
+                            chipTabsScrollOffset = 0f;
+                        }
                     } else {
                         DialogsActivity.this.setScrollY(0);
+                        chipTabsScrollOffset = 0f;
                     }
                 } else {
                     DialogsActivity.this.setScrollY(-getMaxScrollYOffset());
+                    chipTabsScrollOffset = -maxChipScroll;
                 }
+                if (viewPages != null) {
+                    int glowOffset = recyclerView.getPaddingTop() + (int) scrollYOffset + (int) chipTabsScrollOffset;
+                    for (int a = 0; a < viewPages.length; a++) {
+                        viewPages[a].listView.setTopGlowOffset(glowOffset);
+                    }
+                }
+            }
+            final float clampedMaxChipScroll = getChipTabsScrollMaxHeight();
+            if (clampedMaxChipScroll <= 0f) {
+                chipTabsScrollOffset = 0f;
+            } else {
+                chipTabsScrollOffset = -Utilities.clamp(-chipTabsScrollOffset, clampedMaxChipScroll, 0f);
             }
             final int actionBarHeight = getActionBarFullHeight();
             final int top;
@@ -1407,6 +1450,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                             ev.getY() > getActionBarTop() + getActionBarFullHeight() && (chatInputViewsContainer == null || chatInputViewsContainer.getVisibility() != VISIBLE || ev.getY() < chatInputViewsContainer.getY())
                             ) && (
                             initialDialogsType == DIALOGS_TYPE_FORWARD ||
+                                    (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE) ||
                                     SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_FOLDERS ||
                                     SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_ARCHIVE &&
                                             viewPages[0] != null && (viewPages[0].dialogsAdapter.getDialogsType() == 7 || viewPages[0].dialogsAdapter.getDialogsType() == 8))
@@ -2067,7 +2111,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             canvas.save();
                         }
                         canvas.translate(view.getX(), view.getY());
-                        canvas.drawRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), paint);
+                        if (ModularSectionsConfig.getApplyDialogs()) {
+                            ModularSectionsRenderer.drawMovingCardBackground(canvas, view, getResourceProvider());
+                        } else {
+                            canvas.drawRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), paint);
+                        }
                         view.draw(canvas);
                         canvas.restore();
                     }
@@ -2085,7 +2133,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
-            if (ev.getAction() == MotionEvent.ACTION_DOWN && ev.getY() < (getPaddingTop() + scrollYOffset)) {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN && ev.getY() < (getPaddingTop() + scrollYOffset + chipTabsScrollOffset)) {
                 return false;
             }
 
@@ -2147,8 +2195,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             final float filterTabsVisibility = getFilterTabsVisibilityFactor(false);
             final float topPanelsVisibility = topPanelLayout != null ? topPanelLayout.getMetadata().getTotalVisibility() : 0f;
 
-            t += (int) (dp(36 + 14) * filterTabsVisibility);
-            additionalPadding += (int) (dp(36 + 14) * filterTabsVisibility);
+            final boolean chipFoldersEnabled = com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled();
+            final int tabsBarHeightPx = chipFoldersEnabled
+                    ? dp(com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.totalBarHeightDp())
+                    : dp(36 + 14);
+            t += (int) (tabsBarHeightPx * filterTabsVisibility);
+            additionalPadding += (int) (tabsBarHeightPx * filterTabsVisibility);
 
             if (topPanelLayout != null) {
                 final int h = (int) topPanelLayout.getAnimatedHeightWithPadding(lerp((float) dp(14), dp(7), filterTabsVisibility));
@@ -2156,8 +2208,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 additionalPadding += h;
             }
 
-            t -= dp(5 * Math.max(filterTabsVisibility, topPanelsVisibility));
-            additionalPadding -= dp(5 * Math.max(filterTabsVisibility, topPanelsVisibility));
+            final float topSubtractDp = chipFoldersEnabled
+                    ? com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getListTopPadding()
+                    : 5f;
+            t -= dp(topSubtractDp * Math.max(filterTabsVisibility, topPanelsVisibility));
+            additionalPadding -= dp(topSubtractDp * Math.max(filterTabsVisibility, topPanelsVisibility));
 
             final int b = calculateListViewPaddingBottom();
             if (t != topPadding || b != getPaddingBottom()) {
@@ -2237,6 +2292,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     dialogCell.resetPinnedArchiveState();
                     dialogCell.invalidate();
                 }
+            }
+            if (ModularSectionsConfig.getApplyDialogs()) {
+                restyleVisibleDialogCells(parentPage, false);
             }
         }
 
@@ -2466,7 +2524,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public void updateClip(int[] clip) {
-            int y = (int) (getPaddingTop() + scrollYOffset);
+            int y = (int) (getPaddingTop() + scrollYOffset + chipTabsScrollOffset);
             clip[0] = y;
             clip[1] = y + getMeasuredHeight();
         }
@@ -2509,7 +2567,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         return 0;
                     }
                     movingView = (DialogCell) viewHolder.itemView;
-                    ThemeBind.backgroundColor(movingView, Theme.key_windowBackgroundWhite, DialogsActivity.this.getResourceProvider());
+                    if (ModularSectionsConfig.getApplyDialogs()) {
+                        ModularSectionsRenderer.styleFloatingCard(movingView, DialogsActivity.this.getResourceProvider());
+                    } else {
+                        ThemeBind.backgroundColor(movingView, Theme.key_windowBackgroundWhite, DialogsActivity.this.getResourceProvider());
+                    }
                     swipeFolderBack = false;
                     return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
                 } else {
@@ -2518,7 +2580,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         currentDialogsType = parentPage.dialogsAdapter.getDialogsType();
                     } catch (Exception ignore) {
                     }
-                    boolean folderSwipeAction = SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_FOLDERS;
+                    boolean folderSwipeAction = SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_FOLDERS
+                            || (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE);
                     boolean disableSwipe = folderSwipeAction && getMessagesController().getDialogFilters().size() <= 1;
                     boolean changeFolderSwipe = folderSwipeAction && filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE;
                     if (disableSwipe || changeFolderSwipe || !allowSwipeDuringCurrentTouch || ((dialogId == getUserConfig().clientUserId || dialogId == 777000 || currentDialogsType == 7 || currentDialogsType == 8) && SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_ARCHIVE) || getMessagesController().isPromoDialog(dialogId, false) && getMessagesController().promoDialogType != MessagesController.PROMO_TYPE_PSA) {
@@ -2752,7 +2815,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else if (animationType == ItemTouchHelper.ANIMATION_TYPE_DRAG) {
                 if (movingView != null) {
                     View view = movingView;
-                    AndroidUtilities.runOnUIThread(() -> view.setBackgroundDrawable(null), parentPage.dialogsItemAnimator.getMoveDuration());
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (isFinishing() || isFinished || parentPage == null || parentPage.listView == null) {
+                            return;
+                        }
+                        if (ModularSectionsConfig.getApplyDialogs()) {
+                            restyleVisibleDialogCells(parentPage, false);
+                            parentPage.listView.invalidateItemDecorations();
+                        } else if (view instanceof DialogCell) {
+                            ModularSectionsRenderer.clearDialogCellStyle((DialogCell) view);
+                        } else {
+                            view.setBackgroundDrawable(null);
+                        }
+                    }, parentPage.dialogsItemAnimator.getMoveDuration());
                     movingView = null;
                 }
             }
@@ -2946,6 +3021,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (!onlySelect) {
                 observersGroup.addGlobal(NotificationCenter.closeSearchByActiveAction);
                 observersGroup.addGlobal(NotificationCenter.proxySettingsChanged);
+                observersGroup.addGlobal(com.exteragram.messenger.exteralight.ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED);
                 observersGroup.add(NotificationCenter.filterSettingsUpdated);
                 observersGroup.add(NotificationCenter.dialogsUnreadCounterChanged);
             }
@@ -2978,6 +3054,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 .add(NotificationCenter.currentUserPremiumStatusChanged);
 
             observersGroup.addGlobal(NotificationCenter.didSetPasscode);
+            if (exteraBoxPingListener == null) {
+                exteraBoxPingListener = () -> AndroidUtilities.runOnUIThread(this::updateExteraBoxPingPill);
+            }
+            com.exteragram.messenger.exterabox.ExteraBoxController.getInstance().addListener(exteraBoxPingListener);
         }
         observersGroup
             .add(NotificationCenter.messagesDeleted)
@@ -3207,6 +3287,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             undoView[0].hide(true, 0);
         }
         notificationsLocker.unlock();
+        if (exteraBoxPingListener != null) {
+            com.exteragram.messenger.exterabox.ExteraBoxController.getInstance().removeListener(exteraBoxPingListener);
+            exteraBoxPingListener = null;
+        }
+        exteraBoxPingItem = null;
+        exteraBoxPingPillView = null;
         delegate = null;
         Bulletin.removeDelegate(this);
         SuggestClearDatabaseBottomSheet.dismissDialog();
@@ -3376,6 +3462,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         wasDrawn = false;
         pacmanAnimation = null;
         filterTabsView = null;
+        filterTabsBlurredBg = null;
+        lastChipBarInit = false;
+        chipTabsScrollOffset = 0f;
+        lastModularInit = false;
         selectedDialogs.clear();
 
         maximumVelocity = ViewConfiguration.get(context).getScaledMaximumFlingVelocity();
@@ -3445,6 +3535,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             proxyMenuSubItem.setTextAndIcon(getString(R.string.MenuProxyTitle), 0, proxyDrawable);
             proxyMenuSubItem.setTextColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem));
             proxyMenuSubItem.setContentDescription(getString(R.string.ProxySettings));
+
+            exteraBoxPingPillView = new com.exteragram.messenger.exteralight.ExteraBoxPingPillView(context, resourceProvider);
+            exteraBoxPingItem = menu.addItem(9103, new ColorDrawable(Color.TRANSPARENT));
+            exteraBoxPingItem.setBackground(null);
+            exteraBoxPingItem.setContentDescription("Пинг ExteraBox и меню exteraLight");
+            exteraBoxPingItem.addView(exteraBoxPingPillView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 4, 0, 4, 0));
+            exteraBoxPingItem.setOnLongClickListener(v -> {
+                presentFragment(new com.exteragram.messenger.exterabox.ServersPreferencesActivity());
+                return true;
+            });
+            updateExteraBoxPingPill();
 
             passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
             passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
@@ -4025,6 +4126,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             .addIf(!defaultTab, R.drawable.msg_delete, LocaleController.getString(R.string.FilterDeleteItem), true, () -> {
                                 showDeleteAlert(dialogFilter);
                             })
+                            .add(R.drawable.msg_settings, "Настройки чипсов", () -> {
+                                presentFragment(new com.exteragram.messenger.exteralight.chipfolders.ChipFoldersPreferencesActivity());
+                            })
                             .setDimAlpha(0x60)
                             .setGravity(Gravity.LEFT)
                             .translate(dp(-12), dp(-4))
@@ -4134,6 +4238,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     } else if (onlySelect || folderId != 0 || communityId != 0 || searchString != null) {
                         finishFragment();
                     }
+                } else if (id == 9103) {
+                    showDialog(new com.exteragram.messenger.exteralight.ExteraLightQuickSheet(DialogsActivity.this));
                 } else if (id == 1) {
                     if (getParentActivity() == null) {
                         return;
@@ -4276,6 +4382,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             viewPage.listView.setPivotY(0);
             if (initialDialogsType == DIALOGS_TYPE_BOT_REQUEST_PEER) {
                 ThemeBind.backgroundColor(viewPage.listView, Theme.key_windowBackgroundGray, getResourceProvider());
+            } else if (initialDialogsType != DIALOGS_TYPE_ADD_USERS_TO) {
+                viewPage.listView.addItemDecoration(new ModularSectionsRenderer.ModularDialogsDecoration());
             }
             viewPage.dialogsItemAnimator = new DialogsItemAnimator(viewPage.listView) {
                 @Override
@@ -4897,7 +5005,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         topBubblesFadeView = new DialogsActivityTopBubblesFadeView(context);
-        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        topBubblesFadeView.setColor(Theme.getColor(ModularSectionsConfig.getApplyDialogs()
+                ? Theme.key_windowBackgroundGray
+                : Theme.key_windowBackgroundWhite, getResourceProvider()));
         contentView.addView(topBubblesFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.TOP));
 
         searchViewPagerIndex = contentView.getChildCount();
@@ -5345,13 +5455,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (filterTabsView != null) {
-            BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
-            filterTabsViewBackground.setRadius(dp(18));
-            filterTabsViewBackground.setPadding(dp(6.666f));
-            filterTabsView.setPadding(0, dp(7), 0, dp(7));
-            filterTabsView.setBlurredBackground(filterTabsViewBackground);
+            filterTabsBlurredBg = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
+            filterTabsBlurredBg.setRadius(dp(18));
+            filterTabsBlurredBg.setPadding(dp(6.666f));
+            filterTabsView.setBlurredBackground(filterTabsBlurredBg);
             contentView.addView(filterTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36 + 7 + 7, Gravity.TOP, 4, 0, 4, 0));
+            applyChipFoldersToTabsBar();
         }
+        applyModularSectionsToDialogs(true);
 
         if (fragmentSearchField != null) {
             fragmentSearchField.setupBlurredBackground(iBlur3FactoryLiquidGlass.create(fragmentSearchField, BlurredBackgroundProviderImpl.topPanel(resourceProvider)));
@@ -6785,6 +6896,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private float getChipTabsScrollMaxHeight() {
+        if (!com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled()
+                || filterTabsView == null
+                || filterTabsView.getVisibility() != View.VISIBLE
+                || searching
+                || searchAnimationProgress > 0f
+                || progressToActionMode > 0f
+                || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())) {
+            return 0f;
+        }
+        return dp(com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.totalBarHeightDp()) * filterTabsView.getAlpha();
+    }
+
     private void updateContextViewPosition() {
         float searchTabsHeight = 0;
         if (searchTabsAndFiltersLayout != null && searchTabsAndFiltersLayout.getVisibility() != View.GONE) {
@@ -6820,10 +6944,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         float fadeViewT = totalOffset;
 
         if (filterTabsView != null) {
-            filterTabsView.setTranslationY(totalOffset - searchOffset);
+            final boolean chipEnabled = com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled();
+            final float chipScroll = chipEnabled ? chipTabsScrollOffset : 0f;
+            filterTabsView.setTranslationY(totalOffset - searchOffset + chipScroll);
             filtersTabVisibility = filterTabsView.getAlpha();
-            filtersTabHeight = dp(36 + 7) * filtersTabVisibility;
-            totalOffset += filtersTabHeight;
+            final int tabsH = chipEnabled
+                    ? dp(com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.totalBarHeightDp())
+                    : dp(36 + 7);
+            filtersTabHeight = tabsH * filtersTabVisibility;
+            totalOffset += Math.max(0f, filtersTabHeight + chipScroll);
         }
 
         if (topPanelLayout != null) {
@@ -6836,10 +6965,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (topBubblesFadeView != null) {
-            topBubblesFadeView.setTranslationY(fadeViewT - searchOffset);
-            final float s = lerp(dp(7), dp(50), Math.min(topPanelsVisibility, filtersTabVisibility));
-            topBubblesFadeView.setPosition(s, Math.min(dp(40), topPanelsHeight + filtersTabHeight - s));
-            topBubblesFadeView.setAlpha(Math.max(filtersTabVisibility, topPanelsVisibility));
+            if (com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled()) {
+                topBubblesFadeView.setAlpha(0f);
+                topBubblesFadeView.setVisibility(View.GONE);
+            } else {
+                topBubblesFadeView.setVisibility(View.VISIBLE);
+                topBubblesFadeView.setTranslationY(fadeViewT - searchOffset);
+                final float s = lerp(dp(7), dp(50), Math.min(topPanelsVisibility, filtersTabVisibility));
+                topBubblesFadeView.setPosition(s, Math.min(dp(40), topPanelsHeight + filtersTabHeight - s));
+                topBubblesFadeView.setAlpha(Math.max(filtersTabVisibility, topPanelsVisibility));
+            }
         }
     }
 
@@ -9394,8 +9529,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setScrollY(float value) {
+        if (value == 0f) {
+            chipTabsScrollOffset = 0f;
+        }
         if (viewPages != null) {
-            int glowOffset = viewPages[0].listView.getPaddingTop() + (int) value;
+            int glowOffset = viewPages[0].listView.getPaddingTop() + (int) value + (int) chipTabsScrollOffset;
             for (int a = 0; a < viewPages.length; a++) {
                 viewPages[a].listView.setTopGlowOffset(glowOffset);
             }
@@ -10989,6 +11127,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @SuppressWarnings("unchecked")
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == com.exteragram.messenger.exteralight.ExteraLightStyleConfig.NOTIFICATION_STYLE_CHANGED) {
+            applyChipFoldersToTabsBar();
+            applyModularSectionsToDialogs(false);
+            return;
+        }
         if (id == NotificationCenter.dialogsNeedReload) {
             if (viewPages == null || dialogsListFrozen) {
                 return;
@@ -14394,6 +14537,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         FragmentFloatingButton.setAnimatedVisibility(optionsItem, factor);
     }
 
+    private void updateExteraBoxPingPill() {
+        if (exteraBoxPingItem == null || exteraBoxPingPillView == null) {
+            return;
+        }
+        boolean visible = exteraBoxPingPillView.updateState();
+        exteraBoxPingItem.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (visible && exteraBoxPingItem.getLayoutParams() != null) {
+            exteraBoxPingItem.getLayoutParams().width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            exteraBoxPingItem.requestLayout();
+        }
+    }
+
     private void checkUi_itemPasscodeVisibility() {
         final float factor0 = SharedConfig.passcodeHash.isEmpty() ? 0 : 1;
         final float factor1 = 1f - animatorSearchVisible.getFloatValue();
@@ -14646,10 +14801,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
-        return canOpenDrawer() && (filterTabsView == null
-                || filterTabsView.getVisibility() != View.VISIBLE
-                || SharedConfig.getChatSwipeAction(currentAccount) != SwipeGestureSettingsView.SWIPE_GESTURE_FOLDERS
-                || filterTabsView.getCurrentTabId() == filterTabsView.getFirstTabId());
+        if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE && filterTabsView.getCurrentTabId() != filterTabsView.getFirstTabId()) {
+            if (ev == null || ev.getX() > dp(24)) {
+                return false;
+            }
+        }
+        return canOpenDrawer();
     }
 
     private DrawerContainer drawerContainer() {
@@ -14700,8 +14857,184 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void applyChipFoldersToTabsBar() {
+        if (filterTabsView == null) {
+            return;
+        }
+        final com.exteragram.messenger.exteralight.chipfolders.ChipFoldersState st =
+                com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getState();
+        final boolean enabled = st.getEnabled();
+        final int targetH = enabled
+                ? dp(com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.totalBarHeightDp())
+                : dp(36 + 7 + 7);
+        final int targetM = enabled ? 0 : dp(4);
+        if (!enabled) {
+            chipTabsScrollOffset = 0f;
+        }
+        final int targetListTopPad = enabled ? st.getListTopPadding() : 5;
+        final boolean barLayoutChanged = !lastChipBarInit
+                || lastChipBarEnabled != enabled
+                || lastChipBarHeight != targetH
+                || lastChipListTopPad != targetListTopPad;
+        lastChipBarInit = true;
+        lastChipBarEnabled = enabled;
+        lastChipBarHeight = targetH;
+        lastChipListTopPad = targetListTopPad;
+
+        ViewGroup.LayoutParams rawLp = filterTabsView.getLayoutParams();
+        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) rawLp;
+            if (lp.height != targetH || lp.leftMargin != targetM || lp.rightMargin != targetM) {
+                lp.height = targetH;
+                lp.leftMargin = targetM;
+                lp.rightMargin = targetM;
+                filterTabsView.setLayoutParams(lp);
+            }
+        }
+        final int padV = enabled ? 0 : dp(7);
+        if (filterTabsView.getPaddingTop() != padV || filterTabsView.getPaddingBottom() != padV) {
+            filterTabsView.setPadding(0, padV, 0, padV);
+        }
+        if (filterTabsBlurredBg != null && barLayoutChanged) {
+            filterTabsView.setBlurredBackground(filterTabsBlurredBg);
+        }
+        filterTabsView.applyChipFoldersStyle();
+        if (topBubblesFadeView != null) {
+            final int fadeVis = enabled ? View.GONE : View.VISIBLE;
+            if (topBubblesFadeView.getVisibility() != fadeVis) {
+                topBubblesFadeView.setVisibility(fadeVis);
+            }
+            if (enabled) {
+                topBubblesFadeView.setAlpha(0f);
+            }
+        }
+        if (barLayoutChanged) {
+            updateContextViewPosition();
+            if (viewPages != null) {
+                for (ViewPage page : viewPages) {
+                    if (page != null && page.listView != null) {
+                        page.listView.requestLayout();
+                    }
+                }
+            }
+        }
+        if (fragmentView != null) {
+            fragmentView.invalidate();
+        }
+    }
+
+    private void applyModularSectionsToDialogs(boolean force) {
+        final boolean enabled = ModularSectionsConfig.getApplyDialogs()
+                && initialDialogsType != DIALOGS_TYPE_BOT_REQUEST_PEER
+                && initialDialogsType != DIALOGS_TYPE_ADD_USERS_TO;
+        final int marginMode = ModularSectionsConfig.getMarginMode();
+        final boolean separatePinned = ModularSectionsConfig.getSeparatePinned();
+        final int radiusDp = ModularSectionsConfig.getSectionRadiusDp();
+        final int bgColor = Theme.getColor(enabled ? Theme.key_windowBackgroundGray : Theme.key_windowBackgroundWhite, getResourceProvider());
+        final int cardColor = ModularSectionsRenderer.resolveCardBackgroundColor(getResourceProvider());
+
+        final boolean changed = force
+                || !lastModularInit
+                || lastModularEnabled != enabled
+                || lastModularMarginMode != marginMode
+                || lastModularSeparatePinned != separatePinned
+                || lastModularRadiusDp != radiusDp
+                || lastModularBgColor != bgColor
+                || lastModularCardColor != cardColor;
+        if (!changed) {
+            return;
+        }
+
+        final boolean layoutChanged = !lastModularInit
+                || lastModularEnabled != enabled
+                || lastModularMarginMode != marginMode
+                || lastModularSeparatePinned != separatePinned;
+
+        lastModularInit = true;
+        lastModularEnabled = enabled;
+        lastModularMarginMode = marginMode;
+        lastModularSeparatePinned = separatePinned;
+        lastModularRadiusDp = radiusDp;
+        lastModularBgColor = bgColor;
+        lastModularCardColor = cardColor;
+
+        if (fragmentView != null && initialDialogsType != DIALOGS_TYPE_BOT_REQUEST_PEER && initialDialogsType != DIALOGS_TYPE_ADD_USERS_TO) {
+            fragmentView.setBackgroundColor(bgColor);
+        }
+        if (topBubblesFadeView != null) {
+            topBubblesFadeView.setColor(bgColor);
+        }
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) {
+                if (page == null || page.listView == null) {
+                    continue;
+                }
+                if (initialDialogsType != DIALOGS_TYPE_BOT_REQUEST_PEER && initialDialogsType != DIALOGS_TYPE_ADD_USERS_TO) {
+                    if (enabled) {
+                        page.listView.setBackgroundColor(bgColor);
+                    } else {
+                        page.listView.setBackground(null);
+                    }
+                    if (layoutChanged) {
+                        page.listView.invalidateItemDecorations();
+                    }
+                    restyleVisibleDialogCells(page, layoutChanged);
+                    page.listView.invalidate();
+                }
+            }
+        }
+        if (fragmentView != null) {
+            fragmentView.invalidate();
+        }
+    }
+
+    private void restyleVisibleDialogCells(ViewPage page, boolean rebuildLayout) {
+        if (page == null || page.listView == null || page.dialogsAdapter == null) {
+            return;
+        }
+        final boolean enabled = ModularSectionsConfig.getApplyDialogs()
+                && initialDialogsType != DIALOGS_TYPE_BOT_REQUEST_PEER
+                && initialDialogsType != DIALOGS_TYPE_ADD_USERS_TO;
+        final boolean hasHiddenArchive = page.dialogsType == DIALOGS_TYPE_DEFAULT
+                && hasHiddenArchive()
+                && SharedConfig.archiveHidden;
+        final int childCount = page.listView.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            View child = page.listView.getChildAt(i);
+            if (!(child instanceof DialogCell)) {
+                continue;
+            }
+            DialogCell cell = (DialogCell) child;
+            if (enabled) {
+                int adapterPos = page.listView.getChildAdapterPosition(cell);
+                if (adapterPos == RecyclerView.NO_POSITION) {
+                    continue;
+                }
+                int pos = page.dialogsAdapter.getModularPositionType(adapterPos, hasHiddenArchive);
+                if (pos >= 0) {
+                    ModularSectionsRenderer.styleDialogCell(cell, pos, getResourceProvider());
+                } else {
+                    ModularSectionsRenderer.clearDialogCellStyle(cell);
+                }
+            } else {
+                ModularSectionsRenderer.clearDialogCellStyle(cell);
+            }
+            if (rebuildLayout) {
+                cell.buildLayout();
+                cell.requestLayout();
+            }
+            cell.invalidate();
+        }
+    }
+
     private void drawHeaderShadow(Canvas canvas, int sy) {
         if (parentLayout == null || actionBar == null /*|| !actionBar.getCastShadows()*/) {
+            return;
+        }
+        if (com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getEnabled()
+                && !com.exteragram.messenger.exteralight.chipfolders.ChipFoldersConfig.getScrollDivider()
+                && filterTabsView != null
+                && filterTabsView.getVisibility() == View.VISIBLE) {
             return;
         }
 
@@ -14741,6 +15074,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             cellDelegateThemeColors();
             updateExtraThemeColors();
+            applyModularSectionsToDialogs(true);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -14902,7 +15236,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         topPanelLayout.updateColors();
                     }
                     if (topBubblesFadeView != null) {
-                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        topBubblesFadeView.setColor(Theme.getColor(ModularSectionsConfig.getApplyDialogs()
+                                ? Theme.key_windowBackgroundGray
+                                : Theme.key_windowBackgroundWhite, getResourceProvider()));
                     }
                     if (fragmentContextView != null) {
                         fragmentContextView.updateColors();

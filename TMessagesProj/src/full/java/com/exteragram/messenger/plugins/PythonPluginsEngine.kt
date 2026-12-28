@@ -25,6 +25,7 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import com.exteragram.messenger.exterabox.ExteraBoxController
 import com.exteragram.messenger.plugins.hooks.PluginsHooks
 import com.exteragram.messenger.plugins.models.CustomSetting
 import com.exteragram.messenger.plugins.models.DividerSetting
@@ -62,6 +63,7 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.BuildVars
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.InternalPathGuard
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.NotificationCenter
@@ -120,7 +122,16 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         private var sdkInitialized = false
 
         @Volatile
+        private var lastSdkInitError: String = ""
+
+        @Volatile
+        private var lastPythonInitError: String = ""
+
+        @Volatile
         private var sdkState = SdkState.READY
+
+        private val proxyListenerRegistered = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val proxyEnvExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         private fun setSdkState(state: SdkState) {
             sdkState = state
@@ -221,8 +232,54 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
                 Python.start(AndroidPlatform(ApplicationLoader.applicationContext))
             }
             python = Python.getInstance()
+            if (proxyListenerRegistered.compareAndSet(false, true)) {
+                ExteraBoxController.getInstance().registerPythonProxyListener { port, user, pass ->
+                    proxyEnvExecutor.execute {
+                        applyPythonProxyEnv(port, user, pass)
+                    }
+                }
+            }
         } catch (e: Throwable) {
+            lastPythonInitError = e.message ?: e.toString()
             FileLog.e("Failed to initialize Python", e)
+        }
+    }
+
+    private fun applyPythonProxyEnv(port: Int, user: String, pass: String) {
+        val py = python ?: return
+        try {
+            val environ = py.getModule("os")["environ"] ?: return
+            val httpKeys = arrayOf("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
+            val noProxyKeys = arrayOf("NO_PROXY", "no_proxy")
+            val clearKeys = arrayOf("ALL_PROXY", "all_proxy")
+            for (k in clearKeys) {
+                environ.callAttr("pop", k, null)
+            }
+            if (port in 1..65535) {
+                val auth = if (user.isNotEmpty() && pass.isNotEmpty()) {
+                    val encUser = java.net.URLEncoder.encode(user, "UTF-8")
+                    val encPass = java.net.URLEncoder.encode(pass, "UTF-8")
+                    "$encUser:$encPass@"
+                } else {
+                    ""
+                }
+                val proxyUrl = "http://${auth}127.0.0.1:$port"
+                for (k in httpKeys) {
+                    environ.callAttr("__setitem__", k, proxyUrl)
+                }
+                for (k in noProxyKeys) {
+                    environ.callAttr("__setitem__", k, "127.0.0.1,localhost,::1")
+                }
+            } else {
+                for (k in httpKeys) {
+                    environ.callAttr("pop", k, null)
+                }
+                for (k in noProxyKeys) {
+                    environ.callAttr("pop", k, null)
+                }
+            }
+        } catch (t: Throwable) {
+            FileLog.e("Failed to update Python proxy env", t)
         }
     }
 
@@ -241,7 +298,19 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
             throw Exception(SAFE_MODE_ENABLE_ERROR)
         }
         if (!sdkInitialized) {
-            throw Exception("Python plugin SDK is not initialized")
+            if (python == null) {
+                initPython()
+            }
+            if (!sdkInitialized && python != null) {
+                initSdk()
+            }
+            if (!sdkInitialized) {
+                val detail = StringBuilder()
+                detail.append("state=").append(sdkState)
+                if (lastSdkInitError.isNotBlank()) detail.append(", sdk=error")
+                if (lastPythonInitError.isNotBlank()) detail.append(", py=error")
+                throw Exception("Python plugin SDK is not initialized ($detail)")
+            }
         }
         basePluginClass?.let { return it }
 
@@ -386,12 +455,19 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
 
         try {
             val sdkInfo = currentPython.getModule("_sdk_version")
-            sdkInitialized = sdkInfo.callAttr("__start__")?.toBoolean() == true
+            val startRes = sdkInfo.callAttr("__start__")
+            sdkInitialized = startRes?.toBoolean() == true
+            if (!sdkInitialized) {
+                val pyErr = runCatching { sdkInfo["LAST_ERROR"]?.toString() }.getOrNull()
+                lastSdkInitError = "sdk.__start__() returned $startRes. pyError: $pyErr"
+                FileLog.e(lastSdkInitError)
+            }
             val sdkVersion = sdkInfo["__version__"]
             SDK_VERSION = sdkVersion?.toJava(String::class.java) ?: SDK_VERSION
             val sdkIsBeta = sdkInfo["__beta__"]
             SDK_BETA = sdkIsBeta?.toJava(Boolean::class.java) ?: SDK_BETA
         } catch (e: Throwable) {
+            lastSdkInitError = "Bootstrap exception: ${e.message}"
             FileLog.e("Failed to initialize Python SDK bootstrap", e)
             try {
                 Updater.restoreSdkFromApk()
@@ -1471,6 +1547,16 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
                     false
                 )
             )
+            try {
+                val currentPython = getPython()
+                val auditModule = currentPython?.getModule("extera_utils.audit_gate")
+                val scanJson = auditModule?.callAttr("scan_plugin_source_json", filePath)?.toString()
+                if (!scanJson.isNullOrEmpty() && !scanJson.contains("\"severity\": \"none\"")) {
+                    FileLog.w("Plugin audit_gate findings for ${pluginFile.name}: $scanJson")
+                }
+            } catch (t: Throwable) {
+                FileLog.d("audit_gate fallback scan skipped for ${pluginFile.name}: ${t.message}")
+            }
             return PluginsController.PluginValidationResult(metadata, null)
         } catch (e: PyException) {
             FileLog.e("Failed to parse metadata from $filePath. Error: ${e.message}", e)
@@ -2125,17 +2211,56 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
         val activity = fragment.parentActivity ?: return
         val account = fragment.currentAccount
         val filePath = params.filePath
+        val fileName = File(filePath).name
         PluginsController.runOnPluginsQueue {
-            val validationResult = validatePluginFromFile(filePath)
-            val fileName = File(filePath).name
+            if (InternalPathGuard.isBlockedInternalPath(ApplicationLoader.applicationContext, filePath)) {
+                FileLog.w("Blocked plugin install from internal path in engine: $filePath")
+                AndroidUtilities.runOnUIThread {
+                    if (!fragment.isFinished && !fragment.isPaused && fragment.parentActivity === activity &&
+                        fragment.currentAccount == account && AndroidUtilities.isActivityRunning(activity)) {
+                        BulletinFactory.of(fragment)
+                            .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.PluginInstallBlocked))
+                            .show()
+                    }
+                }
+                return@runOnPluginsQueue
+            }
+
+            val snapshotPair = PluginsController.createInstallSnapshot(File(filePath))
+            if (snapshotPair == null) {
+                AndroidUtilities.runOnUIThread {
+                    if (!fragment.isFinished && !fragment.isPaused && fragment.parentActivity === activity &&
+                        fragment.currentAccount == account && AndroidUtilities.isActivityRunning(activity)) {
+                        BulletinFactory.of(fragment)
+                            .createSimpleBulletin(
+                                R.raw.error,
+                                LocaleController.formatString(R.string.PluginInstallError, fileName)
+                            )
+                            .show()
+                    }
+                }
+                return@runOnPluginsQueue
+            }
+
+            val (snapshotFile, snapshotSha256) = snapshotPair
+            params.snapshotFile = snapshotFile
+            params.snapshotSha256 = snapshotSha256
+
+            val validationResult = validatePluginFromFile(snapshotFile.absolutePath)
             AndroidUtilities.runOnUIThread {
                 if (fragment.isFinished || fragment.isPaused || fragment.parentActivity !== activity ||
                     fragment.currentAccount != account || !AndroidUtilities.isActivityRunning(activity)) {
+                    snapshotFile.delete()
+                    params.snapshotFile = null
+                    params.snapshotSha256 = null
                     return@runOnUIThread
                 }
                 if (validationResult.plugin != null) {
                     InstallPluginBottomSheet(fragment, validationResult, params).show()
                 } else {
+                    snapshotFile.delete()
+                    params.snapshotFile = null
+                    params.snapshotSha256 = null
                     BulletinFactory.of(fragment).createSimpleBulletin(
                         R.raw.error,
                         LocaleController.formatString(R.string.PluginInstallError, fileName),

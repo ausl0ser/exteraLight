@@ -21,6 +21,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
@@ -75,6 +77,16 @@ public class RadioCell extends FrameLayout {
             ThemeBind.radioColors(radioButton, Theme.key_radioBackground, Theme.key_radioBackgroundChecked, resourcesProvider);
         }
         addView(radioButton, LayoutHelper.createFrame(22, 22, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, (LocaleController.isRTL ? padding + 1 : 0), 14, (LocaleController.isRTL ? 0 : padding + 1), 0));
+
+        setClipChildren(false);
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        if (radioButton != null && (!pressed || (isEnabled() && radioButton.getVisibility() == VISIBLE && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()))) {
+            radioButton.setDrawRipple(pressed);
+        }
+        super.setPressed(pressed);
     }
 
     public void setRadioIcon(Drawable icon) {

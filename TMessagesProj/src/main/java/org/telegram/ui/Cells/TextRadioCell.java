@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -175,9 +177,9 @@ public class TextRadioCell extends FrameLayout {
 
     @Override
     public void setPressed(boolean pressed) {
-//        if (drawCheckRipple) {
-//            checkBox.setDrawRipple(pressed);
-//        }
+        if (radioButton != null && (!pressed || (isEnabled() && radioButton.getVisibility() == VISIBLE && ExteraLightStyleConfig.getM3ExpressiveSystemUiEnabled()))) {
+            radioButton.setDrawRipple(pressed);
+        }
         super.setPressed(pressed);
     }
 

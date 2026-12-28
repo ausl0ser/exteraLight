@@ -64,52 +64,52 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
                 while (availableLength == 0) {
                     CountDownLatch waitLatch = new CountDownLatch(1);
                     countDownLatch = waitLatch;
-                    long[] result = loadOperation.getDownloadedLengthFromOffset(offset, readLength);
-                    availableLength = result[0];
-                    boolean operationFinished = result[1] > 0;
-                    boolean operationCanceled = result[1] < 0;
-                    if (!finishedLoadingFile && operationFinished) {
-                        finishedLoadingFile = true;
-                        finishedFilePath = loadOperation.getCacheFileFinal().getAbsolutePath();
-                    }
-                    if (availableLength == 0) {
-                        synchronized (sync) {
-                            if (canceled) {
-                                if (countDownLatch == waitLatch) {
-                                    countDownLatch = null;
+                    try {
+                        long[] result = loadOperation.getDownloadedLengthFromOffset(offset, readLength);
+                        availableLength = result[0];
+                        boolean operationFinished = result[1] > 0;
+                        boolean operationCanceled = result[1] < 0;
+                        if (!finishedLoadingFile && operationFinished) {
+                            finishedLoadingFile = true;
+                            finishedFilePath = loadOperation.getCacheFileFinal().getAbsolutePath();
+                        }
+                        if (availableLength == 0) {
+                            synchronized (sync) {
+                                if (canceled) {
+                                    cancelLoadingInternal();
+                                    return 0;
                                 }
-                                cancelLoadingInternal();
-                                return 0;
                             }
-                        }
-                        if (loadOperation.isPaused() || operationCanceled || lastOffset != offset || preview) {
-                            FileLoadOperation loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, location, parentObject, offset, preview, loadingPriority);
-                            if (this.loadOperation != loadOperation) {
-                                this.loadOperation.removeStreamListener(this);
-                                this.loadOperation = loadOperation;
-                            }
-                            lastOffset = offset + availableLength;
-                        }
-                        synchronized (sync) {
-                            if (canceled) {
-                                if (countDownLatch == waitLatch) {
-                                    countDownLatch = null;
+                            if (loadOperation.isPaused() || operationCanceled || lastOffset != offset || preview) {
+                                FileLoadOperation loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, location, parentObject, offset, preview, loadingPriority);
+                                if (this.loadOperation != loadOperation) {
+                                    this.loadOperation.removeStreamListener(this);
+                                    this.loadOperation = loadOperation;
                                 }
-                                cancelLoadingInternal();
-                                return 0;
+                                lastOffset = offset + availableLength;
+                            }
+                            synchronized (sync) {
+                                if (canceled) {
+                                    cancelLoadingInternal();
+                                    return 0;
+                                }
+                            }
+                            if (!preview) {
+                                FileLoader.getInstance(currentAccount).setLoadingVideo(document, false, true);
+                            }
+                            if (waitLatch.getCount() != 0) {
+                                waitingForLoad = true;
+                                try {
+                                    waitLatch.await();
+                                } finally {
+                                    waitingForLoad = false;
+                                }
                             }
                         }
-                        if (!preview) {
-                            FileLoader.getInstance(currentAccount).setLoadingVideo(document, false, true);
+                    } finally {
+                        if (countDownLatch == waitLatch) {
+                            countDownLatch = null;
                         }
-                        if (waitLatch.getCount() != 0) {
-                            waitingForLoad = true;
-                            waitLatch.await();
-                            waitingForLoad = false;
-                        }
-                    }
-                    if (countDownLatch == waitLatch) {
-                        countDownLatch = null;
                     }
                 }
                 lastOffset = offset + availableLength;

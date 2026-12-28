@@ -805,8 +805,38 @@ public class TranscribeButton {
         var recognitionController = VoiceRecognitionController.getInstance();
         var key = recognitionController.key(dialogId, messageId);
         var hashCode = Long.valueOf(key.hashCode());
+        var language = ExteraConfig.getRecognitionLanguage();
+        var preferredProvider = VoiceRecognitionController.resolvePreferredProviderKey();
 
-        recognitionController.startRecognition(key, ExteraConfig.getRecognitionLanguage(), mediaPath, "vosk", new VoiceRecognitionController.RecognitionCallback() {
+        startLocalRecognition(recognitionController, key, language, mediaPath, preferredProvider, hashCode, true, onComplete);
+    }
+
+    private static void startLocalRecognition(
+            VoiceRecognitionController recognitionController,
+            String key,
+            String language,
+            String mediaPath,
+            String providerName,
+            Long hashCode,
+            boolean allowVoskFallback,
+            RequestDelegate onComplete
+    ) {
+        recognitionController.startRecognition(key, language, mediaPath, providerName, new VoiceRecognitionController.RecognitionCallback() {
+            private void handleFailure() {
+                if (allowVoskFallback && VoiceRecognitionController.PROVIDER_ANDROID_STT.equals(providerName)) {
+                    var fallbackLang = (!TextUtils.isEmpty(language) && !"none".equals(language))
+                            ? language
+                            : java.util.Locale.getDefault().getLanguage();
+                    if (recognitionController.hasDownloadedModel(VoiceRecognitionController.PROVIDER_VOSK, fallbackLang)) {
+                        startLocalRecognition(recognitionController, key, fallbackLang, mediaPath, VoiceRecognitionController.PROVIDER_VOSK, hashCode, false, onComplete);
+                        return;
+                    }
+                }
+                var err = new TLRPC.TL_error();
+                err.text = "RECOGNIZE_FAILED";
+                onComplete.run(null, err);
+            }
+
             @Override
             public void onChunk(String text) {
                 var res = new TLRPC.TL_messages_transcribedAudio();
@@ -827,19 +857,17 @@ public class TranscribeButton {
 
             @Override
             public void onError(Exception e) {
-                var err = new TLRPC.TL_error();
-                err.text = "RECOGNIZE_FAILED";
-                onComplete.run(null, err);
+                handleFailure();
             }
 
             @Override
-            public void onLanguageNotDownloaded(String language) {
-
+            public void onLanguageNotDownloaded(String lang) {
+                handleFailure();
             }
 
             @Override
-            public void onLanguageNotSupported(String language) {
-
+            public void onLanguageNotSupported(String lang) {
+                handleFailure();
             }
         });
     }

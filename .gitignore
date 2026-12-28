@@ -30,6 +30,17 @@ invisible.txt
 # All API key files
 API_KEYS*
 
+# Local keys / env / private notes
+*.keystore
+*.p12
+*.pfx
+*.key
+.env
+.env.*
+!.env.example
+EXTERALIGHT.md
+TMessagesProj/config/*.jks
+
 # Kotlin compiler temp files
 .kotlin/
 

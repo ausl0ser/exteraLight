@@ -1,0 +1,9 @@
+# Vendored native C/C++/WebRTC trees, third-party modules and helper tools
+TMessagesProj/jni/** linguist-vendored
+TMessagesProj/emoji/** linguist-vendored
+TMessagesProj/src/main/assets/** linguist-vendored
+TMessagesProj_Modules/** linguist-vendored
+Tools/** linguist-vendored
+plugins-pysdk/** linguist-vendored
+apkdiff.py/** linguist-vendored
+Dockerfile linguist-vendored

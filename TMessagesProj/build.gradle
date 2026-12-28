@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
     id 'com.chaquo.python'
     id 'org.jetbrains.kotlin.plugin.serialization'
     id 'com.google.devtools.ksp'
@@ -47,10 +48,6 @@ configurations {
 configurations.implementation {
     exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
 }
-
-apply plugin: 'com.google.gms.google-services'
-apply plugin: 'com.google.firebase.crashlytics'
-apply plugin: 'androidx.baselineprofile'
 
 def isPmBuild = "false"
 def abiConfig = [
@@ -110,6 +107,27 @@ android {
         buildConfigField 'int', 'APP_ID', localProperties.getProperty("APP_ID")
         buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
+        buildConfigField "String", "EXTERA_LIGHT_VERSION", "\"$EXTERA_LIGHT_VERSION\""
+        buildConfigField "String", "EXTERA_LIGHT_CODENAME", "\"$EXTERA_LIGHT_CODENAME\""
+
+        def stripQuotes = { String v ->
+            if (v == null) return ""
+            def t = v.trim()
+            if (t.length() >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")))) {
+                t = t.substring(1, t.length() - 1)
+            }
+            return t
+        }
+        def escapeJavaStr = { String v ->
+            return v.replace('\\', '\\\\').replace('"', '\\"')
+        }
+        def badgesApiUrl = escapeJavaStr(stripQuotes(localProperties.getProperty("EXTERA_BADGES_API_URL", "")))
+        def badgesAdminRaw = stripQuotes(localProperties.getProperty("EXTERA_BADGES_ADMIN_ID", "0"))
+        def badgesAdminId = badgesAdminRaw.isLong() ? badgesAdminRaw : "0"
+        def legacyFreeUrls = escapeJavaStr(stripQuotes(localProperties.getProperty("EXTERA_LEGACY_FREE_URLS", "")))
+        buildConfigField "String", "EXTERA_BADGES_API_URL", "\"$badgesApiUrl\""
+        buildConfigField "long", "EXTERA_BADGES_ADMIN_ID", "${badgesAdminId}L"
+        buildConfigField "String", "EXTERA_LEGACY_FREE_URLS", "\"$legacyFreeUrls\""
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials
         resValue 'string', 'MAPS_V2_API', localProperties.getProperty("MAPS_V2_API")
@@ -162,6 +180,8 @@ android {
             storePassword localProperties.getProperty("SIGNING_KEY_STORE_PASSWORD")
             keyAlias localProperties.getProperty("SIGNING_KEY_ALIAS")
             keyPassword localProperties.getProperty("SIGNING_KEY_PASSWORD")
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
@@ -259,6 +279,7 @@ android {
     }
 
     buildFeatures {
+        compose true
         buildConfig true
         resValues true
         prefab true
@@ -266,6 +287,10 @@ android {
     }
     bundle.language.enableSplit false
     dependenciesInfo.includeInApk false
+}
+
+composeCompiler {
+    includeComposeMappingFile = false
 }
 
 androidComponents {
@@ -296,8 +321,9 @@ androidComponents {
         def abiVersionCode = abiConfig.containsKey(apiFlavorName) ? abiConfig[apiFlavorName][1] : 9
         def baseVersionCode = android.defaultConfig.versionCode
 
+        def etlCodenameSlug = EXTERA_LIGHT_CODENAME.toLowerCase(java.util.Locale.ROOT)
         variant.outputs.each { output ->
-            output.outputFileName.set("exteraGram-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
+            output.outputFileName.set("exteraLight-${EXTERA_LIGHT_VERSION}-${etlCodenameSlug}-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
             output.versionCode.set(baseVersionCode * (isPmBuild == "true" ? 100 : 10) + abiVersionCode)
         }
     }
@@ -323,6 +349,14 @@ dependencies {
     implementation 'com.google.android.material:material:1.14.0'
     implementation 'androidx.palette:palette-ktx:1.1.0'
     implementation 'androidx.dynamicanimation:dynamicanimation-ktx:1.1.0'
+    implementation 'androidx.graphics:graphics-shapes:1.1.0'
+    implementation platform('androidx.compose:compose-bom:2026.09.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.material3:material3:1.5.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
     implementation 'androidx.interpolator:interpolator:1.0.0'
     implementation 'androidx.webkit:webkit:1.18.0'
     implementation "androidx.sharetarget:sharetarget:1.2.0"
@@ -345,7 +379,6 @@ dependencies {
     implementation 'com.google.firebase:firebase-pnv'
     implementation 'com.google.firebase:firebase-analytics'
     implementation 'com.google.firebase:firebase-messaging:25.1.2'
-    implementation 'com.google.firebase:firebase-config:23.1.0'
     implementation 'com.google.firebase:firebase-appindexing:20.0.0'
 
     implementation 'com.google.android.gms:play-services-maps:20.1.0'

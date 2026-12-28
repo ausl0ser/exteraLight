@@ -199,6 +199,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         public int cacheType;
         public Object parentObject;
         public String ext;
+        public boolean isAvatarShapeTarget;
 
         private boolean isSet() {
             return imageLocation != null || thumbLocation != null || mediaLocation != null || thumb != null;
@@ -215,6 +216,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             thumbLocation = null;
             mediaLocation = null;
             thumb = null;
+            isAvatarShapeTarget = false;
         }
     }
 
@@ -510,7 +512,93 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 }
             }
         }
+        isAvatarShapeTarget = true;
+        if (setImageBackup != null && allowLoadingOnAttachedOnly && !attachedToWindow) {
+            setImageBackup.isAvatarShapeTarget = true;
+        }
+    }
 
+    private boolean isAvatarShapeTarget;
+    private boolean allowAvatarShape = true;
+    private Path md3TransitionClipPath;
+    private Path md3NonShaderClipPath;
+    private final Matrix md3ShaderMatrix = new Matrix();
+    private final Matrix md3SavedShaderMatrix = new Matrix();
+    private final Matrix md3SavedGradientMatrix = new Matrix();
+
+    public void setAllowAvatarShape(boolean allow) {
+        allowAvatarShape = allow;
+    }
+
+    private void saveAndShiftMd3ShaderMatrix(Shader s, Matrix backup, float dx, float dy) {
+        if (s == null) {
+            return;
+        }
+        if (!s.getLocalMatrix(backup)) {
+            backup.reset();
+        }
+        md3ShaderMatrix.set(backup);
+        md3ShaderMatrix.postTranslate(dx, dy);
+        s.setLocalMatrix(md3ShaderMatrix);
+    }
+
+    private Path resolveMd3CenteredAvatarPath(float w, float h, boolean allowMutableUiPath) {
+        if (!isAvatarShapeTarget || !allowAvatarShape || isRoundVideo || w <= 0f || h <= 0f) {
+            return null;
+        }
+        int avatarShape = com.exteragram.messenger.exteralight.ExteraLightStyleConfig.getAvatarShapeMode();
+        if (avatarShape == com.exteragram.messenger.exteralight.ExteraLightStyleConfig.AVATAR_SHAPE_DEFAULT) {
+            return null;
+        }
+        if (!useRoundRadius || roundRadius == null) {
+            return null;
+        }
+        float size = Math.min(w, h);
+        float r0 = roundRadius[0];
+        if (r0 <= 0f || r0 < size * 0.30f) {
+            return null;
+        }
+        int targetShape = com.exteragram.messenger.exteralight.Md3MorphMath.avatarModeToShape(avatarShape);
+        float half = size * 0.5f;
+        if (allowMutableUiPath && r0 < size * 0.45f
+                && targetShape != com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE) {
+            float t = Math.max(0f, Math.min(1f, (r0 - size * 0.30f) / (size * 0.15f)));
+            if (md3TransitionClipPath == null) {
+                md3TransitionClipPath = new Path();
+            }
+            com.exteragram.messenger.exteralight.Md3MorphMath.buildMorphedPath(
+                    md3TransitionClipPath, 0f, 0f, half,
+                    com.exteragram.messenger.exteralight.Md3MorphMath.SHAPE_SQUIRCLE,
+                    targetShape, t, 0f
+            );
+            return md3TransitionClipPath;
+        }
+        return com.exteragram.messenger.exteralight.Md3MorphMath.getSharedCenteredShapePath(targetShape, half);
+    }
+
+    private boolean applyMd3NonShaderClip(Canvas canvas, BackgroundThreadDrawHolder holder, float x, float y, float w, float h) {
+        if (canvas == null) {
+            return false;
+        }
+        Path centered = resolveMd3CenteredAvatarPath(w, h, holder == null);
+        if (centered == null) {
+            return false;
+        }
+        Path clipTarget;
+        if (holder != null) {
+            if (holder.roundPath == null) {
+                holder.roundPath = new Path();
+            }
+            clipTarget = holder.roundPath;
+        } else {
+            if (md3NonShaderClipPath == null) {
+                md3NonShaderClipPath = new Path();
+            }
+            clipTarget = md3NonShaderClipPath;
+        }
+        centered.offset(x + w * 0.5f, y + h * 0.5f, clipTarget);
+        canvas.clipPath(clipTarget);
+        return true;
     }
 
     public static File getAvatarLocalFile(int currentAccount, TLObject obj) {
@@ -585,11 +673,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             setImageBackup.ext = ext;
             setImageBackup.cacheType = cacheType;
             setImageBackup.parentObject = parentObject;
+            setImageBackup.isAvatarShapeTarget = false;
             return;
         }
         if (ignoreImageSet) {
             return;
         }
+        isAvatarShapeTarget = false;
         if (crossfadeWithOldImage && setImageBackup != null && setImageBackup.isWebfileSet()) {
             setBackupImage();
         }
@@ -1094,6 +1184,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void clearImage() {
+        isAvatarShapeTarget = false;
         for (int a = 0; a < 4; a++) {
             recycleBitmap(null, a);
         }
@@ -1120,6 +1211,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             setImageBackup.ext = currentExt;
             setImageBackup.cacheType = currentCacheType;
             setImageBackup.parentObject = currentParentObject;
+            setImageBackup.isAvatarShapeTarget = isAvatarShapeTarget;
         }
         if (!ignoreNotifications) {
             if (observersGroup != null) {
@@ -1170,7 +1262,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     temp.thumb = null;
                 }
             }
+            boolean backupAvatarShape = temp.isAvatarShapeTarget;
             setImage(temp.mediaLocation, temp.mediaFilter, temp.imageLocation, temp.imageFilter, temp.thumbLocation, temp.thumbFilter, temp.thumb, temp.size, temp.ext, temp.parentObject, temp.cacheType);
+            isAvatarShapeTarget = backupAvatarShape;
             temp.clear();
             setImageBackup = temp;
             RLottieDrawable lottieDrawable = getLottieAnimation();
@@ -1404,7 +1498,21 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                         roundPaint.setAlpha(alpha);
                         roundRect.set(drawRegion);
 
-                        if (isRoundRect && useRoundRadius) {
+                        final Path md3AvatarPath = isRoundRect && useRoundRadius
+                                ? resolveMd3CenteredAvatarPath(roundRect.width(), roundRect.height(), backgroundThreadDrawHolder == null)
+                                : null;
+                        if (md3AvatarPath != null) {
+                            if (canvas != null) {
+                                final float cx = roundRect.centerX();
+                                final float cy = roundRect.centerY();
+                                saveAndShiftMd3ShaderMatrix(shader, md3SavedShaderMatrix, -cx, -cy);
+                                canvas.save();
+                                canvas.translate(cx, cy);
+                                canvas.drawPath(md3AvatarPath, roundPaint);
+                                canvas.restore();
+                                shader.setLocalMatrix(md3SavedShaderMatrix);
+                            }
+                        } else if (isRoundRect && useRoundRadius) {
                             try {
                                 if (canvas != null) {
                                     if (roundRadius[0] == 0) {
@@ -1514,7 +1622,36 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
                         roundPaint.setAlpha(alpha);
 
-                        if (isRoundRect && useRoundRadius) {
+                        final Path md3AvatarPath = isRoundRect && useRoundRadius
+                                ? resolveMd3CenteredAvatarPath(roundRect.width(), roundRect.height(), backgroundThreadDrawHolder == null)
+                                : null;
+                        if (md3AvatarPath != null) {
+                            if (canvas != null) {
+                                final float cx = roundRect.centerX();
+                                final float cy = roundRect.centerY();
+                                final Shader activeShader = roundPaint.getShader();
+                                if (activeShader == composeShader) {
+                                    saveAndShiftMd3ShaderMatrix(shader, md3SavedShaderMatrix, -cx, -cy);
+                                    saveAndShiftMd3ShaderMatrix(gradientShader, md3SavedGradientMatrix, -cx, -cy);
+                                } else {
+                                    saveAndShiftMd3ShaderMatrix(activeShader, md3SavedShaderMatrix, -cx, -cy);
+                                }
+                                canvas.save();
+                                canvas.translate(cx, cy);
+                                canvas.drawPath(md3AvatarPath, roundPaint);
+                                canvas.restore();
+                                if (activeShader == composeShader) {
+                                    if (shader != null) {
+                                        shader.setLocalMatrix(md3SavedShaderMatrix);
+                                    }
+                                    if (gradientShader != null) {
+                                        gradientShader.setLocalMatrix(md3SavedGradientMatrix);
+                                    }
+                                } else if (activeShader != null) {
+                                    activeShader.setLocalMatrix(md3SavedShaderMatrix);
+                                }
+                            }
+                        } else if (isRoundRect && useRoundRadius) {
                             try {
                                 if (canvas != null) {
                                     if (roundRadius[0] == 0) {
@@ -1562,7 +1699,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                             ((AnimatedFileDrawable) bitmapDrawable).setActualDrawRect(drawRegion.left, drawRegion.top, drawRegion.width(), drawRegion.height());
                         }
                     }
-                    if (backgroundThreadDrawHolder != null && roundRadius != null && roundRadius[0] > 0) {
+                    final float clipX = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageX : imageX;
+                    final float clipY = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageY : imageY;
+                    final float clipW = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageW : imageW;
+                    final float clipH = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageH : imageH;
+                    boolean md3Clipped = applyMd3NonShaderClip(canvas, backgroundThreadDrawHolder, clipX, clipY, clipW, clipH);
+                    if (!md3Clipped && backgroundThreadDrawHolder != null && roundRadius != null && roundRadius[0] > 0) {
                         canvas.save();
                         Path path = backgroundThreadDrawHolder.roundPath == null ? backgroundThreadDrawHolder.roundPath = new Path() : backgroundThreadDrawHolder.roundPath;
                         path.rewind();
@@ -1582,7 +1724,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                         }
                     }
                     canvas.restore();
-                    if (backgroundThreadDrawHolder != null && roundRadius != null && roundRadius[0] > 0) {
+                    if (!md3Clipped && backgroundThreadDrawHolder != null && roundRadius != null && roundRadius[0] > 0) {
                         canvas.restore();
                     }
                 } else {
@@ -1592,6 +1734,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                             if (clip) {
                                 canvas.clipRect(imageX, imageY, imageX + imageW, imageY + imageH);
                             }
+                            final float clipX = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageX : imageX;
+                            final float clipY = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageY : imageY;
+                            final float clipW = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageW : imageW;
+                            final float clipH = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageH : imageH;
+                            applyMd3NonShaderClip(canvas, backgroundThreadDrawHolder, clipX, clipY, clipW, clipH);
 
                             if (invert == 1) {
                                 canvas.scale(-1, 1, imageW / 2, imageH / 2);
@@ -1648,6 +1795,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                             canvas.restore();
                         } else {
                             canvas.save();
+                            final float clipX = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageX : imageX;
+                            final float clipY = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageY : imageY;
+                            final float clipW = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageW : imageW;
+                            final float clipH = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageH : imageH;
+                            applyMd3NonShaderClip(canvas, backgroundThreadDrawHolder, clipX, clipY, clipW, clipH);
                             if (invert == 1) {
                                 canvas.scale(-1, 1, imageW / 2, imageH / 2);
                             } else if (invert == 2) {
@@ -1735,6 +1887,18 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 if (colorFilter != null && drawable != null) {
                     drawable.setColorFilter(colorFilter);
                 }
+                final float clipX = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageX : imageX;
+                final float clipY = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageY : imageY;
+                final float clipW = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageW : imageW;
+                final float clipH = backgroundThreadDrawHolder != null ? backgroundThreadDrawHolder.imageH : imageH;
+                boolean md3Clipped = false;
+                if (!(drawable instanceof org.telegram.ui.Components.AvatarDrawable)) {
+                    canvas.save();
+                    md3Clipped = applyMd3NonShaderClip(canvas, backgroundThreadDrawHolder, clipX, clipY, clipW, clipH);
+                    if (!md3Clipped) {
+                        canvas.restore();
+                    }
+                }
                 try {
                     drawable.setAlpha(alpha);
                     if (backgroundThreadDrawHolder != null) {
@@ -1752,6 +1916,10 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     }
                 } catch (Exception e) {
                     FileLog.e(e);
+                } finally {
+                    if (md3Clipped) {
+                        canvas.restore();
+                    }
                 }
                 if (svgDrawable != null) {
                     svgDrawable.setParent(null);

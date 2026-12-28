@@ -30,6 +30,8 @@ import android.widget.LinearLayout;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.api.dto.BadgeDTO;
 import com.exteragram.messenger.badges.BadgesController;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
@@ -98,6 +100,8 @@ public class DrawerHeaderView extends FrameLayout {
     private boolean chevronExpanded;
     private int lastProxyState = -1;
     private int lastProxyColor = -1;
+    private boolean lastModularApplied;
+    private boolean lastProxyVisibleForSplit;
     private Runnable onChevronClick;
     private Runnable onThemeToggle;
     private Runnable onThemeToggleLongClick;
@@ -343,16 +347,52 @@ public class DrawerHeaderView extends FrameLayout {
                 proxyTextView.setVisibility(GONE);
             }
 
+            boolean modular = ModularSectionsConfig.getApplyDrawer();
             int color = (enabled && connected) ? Theme.getColor(Theme.key_windowBackgroundWhiteGreenText) : Theme.getColor(COLOR_KEY_ICON);
-            if (color != lastProxyColor) {
+            if (color != lastProxyColor || modular != lastModularApplied || !lastProxyVisibleForSplit) {
                 lastProxyColor = color;
-                proxyButton.setBackground(Theme.createRoundRectDrawable(dp(THEME_TOGGLE_RADIUS_DP), Theme.multAlpha(color, THEME_TOGGLE_BACKGROUND_ALPHA)));
+                applyHeaderButtonStyles(modular, true, color);
                 proxyIcon.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
                 proxyTextView.setTextColor(color);
             }
             proxyIcon.setImageResource((enabled && connected) ? R.drawable.drawer_proxy_on : R.drawable.drawer_proxy_off);
         } else {
             proxyButton.setVisibility(GONE);
+            boolean modular = ModularSectionsConfig.getApplyDrawer();
+            if (modular != lastModularApplied || lastProxyVisibleForSplit) {
+                applyHeaderButtonStyles(modular, false, Theme.getColor(COLOR_KEY_ICON));
+            }
+        }
+    }
+
+    private void applyHeaderButtonStyles(boolean modular, boolean proxyVisible, int proxyColor) {
+        lastModularApplied = modular;
+        lastProxyVisibleForSplit = proxyVisible;
+        boolean useSplit = modular && proxyVisible;
+        int iconTint = Theme.getColor(COLOR_KEY_ICON);
+
+        if (useSplit) {
+            themeToggleBg.setStateListAnimator(null);
+            proxyButton.setStateListAnimator(null);
+            themeToggleBg.setBackground(ModularSectionsRenderer.createHeaderSplitDrawable(false, false, iconTint, null));
+            proxyButton.setBackground(ModularSectionsRenderer.createHeaderSplitDrawable(true, false, proxyColor, null));
+            updateProxyRightMargin(HEADER_PADDING_DP + THEME_TOGGLE_SIZE_DP + (int) ModularSectionsRenderer.HEADER_GAP_DP);
+        } else {
+            ScaleStateListAnimator.apply(themeToggleBg);
+            ScaleStateListAnimator.apply(proxyButton);
+            themeToggleBg.setBackground(Theme.createRoundRectDrawable(dp(THEME_TOGGLE_RADIUS_DP), getThemeToggleBackgroundColor()));
+            proxyButton.setBackground(Theme.createRoundRectDrawable(dp(THEME_TOGGLE_RADIUS_DP), Theme.multAlpha(proxyColor, THEME_TOGGLE_BACKGROUND_ALPHA)));
+            updateProxyRightMargin(HEADER_PADDING_DP + THEME_TOGGLE_SIZE_DP + 8);
+        }
+    }
+
+    private void updateProxyRightMargin(int marginDp) {
+        if (proxyButton.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+            int px = dp(marginDp);
+            if (lp.rightMargin != px) {
+                lp.rightMargin = px;
+                proxyButton.setLayoutParams(lp);
+            }
         }
     }
 
@@ -362,9 +402,10 @@ public class DrawerHeaderView extends FrameLayout {
             return null;
         }
 
-        exteraBadgeDrawable.set(badge.getDocumentId(), animated);
-        exteraBadgeDrawable.setParticles(showParticles, animated);
-        exteraBadgeDrawable.setColor(statusColor);
+        BadgesController.applyBadgeToDrawable(exteraBadgeDrawable, badge, animated, statusColor);
+        if (badge.getDocumentId() != 0L) {
+            exteraBadgeDrawable.setParticles(showParticles, animated);
+        }
         return exteraBadgeDrawable;
     }
 
@@ -403,9 +444,9 @@ public class DrawerHeaderView extends FrameLayout {
         nameView.setTextColor(Theme.getColor(COLOR_KEY_TEXT));
         subtitleView.setTextColor(Theme.getColor(COLOR_KEY_SUBTITLE));
         chevronView.setColorFilter(createColorFilter(COLOR_KEY_SUBTITLE));
-        themeToggleBg.setBackground(Theme.createRoundRectDrawable(dp(THEME_TOGGLE_RADIUS_DP), getThemeToggleBackgroundColor()));
         lastProxyState = -1;
         lastProxyColor = -1;
+        lastModularApplied = !ModularSectionsConfig.getApplyDrawer();
         updateUserInfo();
         if (!themeToggleView.isPlaying() && !DialogsActivity.switchingTheme) {
             syncThemeToggle(false);

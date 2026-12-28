@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.inline.ExteraMathEvaluator;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
@@ -645,6 +646,10 @@ public class MentionsContainerView extends FrameLayout implements NotificationCe
                 }
             } else if (object instanceof String) {
                 this.delegate.get().replaceText(start, len, object + " ", false);
+            } else if (object instanceof ExteraMathEvaluator.EvalResult) {
+                ExteraMathEvaluator.EvalResult calc = (ExteraMathEvaluator.EvalResult) object;
+                this.delegate.get().replaceText(start, len, calc.getResultText(), false);
+                updateVisibility(false);
             } else if (object instanceof MediaDataController.KeywordResult) {
                 String code = ((MediaDataController.KeywordResult) object).emoji;
                 this.delegate.get().addEmojiToRecent(code);

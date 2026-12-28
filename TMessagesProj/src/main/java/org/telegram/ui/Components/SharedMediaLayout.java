@@ -77,6 +77,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ExteraFileHandler;
+import com.exteragram.messenger.exteralight.docviewer.ExteraDocumentViewerActivity;
 import com.exteragram.messenger.profilecolor.ProfileColorTheme;
 import com.exteragram.messenger.utils.chats.ForwardContext;
 import com.exteragram.messenger.utils.AppUtils;
@@ -7822,6 +7823,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                             } else {
                                 PhotoViewer.getInstance().openPhoto(sharedMediaData[selectedMode].messages, index, dialog_id, mergeDialogId, topicId, provider);
                             }
+                            return;
+                        } else if (ExteraDocumentViewerActivity.shouldOpenDirectlyInChat(message) && ExteraDocumentViewerActivity.open(profileActivity, message)) {
                             return;
                         } else if (MarkdownParser.isMarkdown(message)) {
                             parseMarkdownAsync(message);

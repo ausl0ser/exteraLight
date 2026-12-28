@@ -77,12 +77,29 @@ class SafeModeBottomSheet(fragment: BaseFragment) :
             ),
         )
 
+        val controller = PluginsController.getInstance()
+        val suspendedPlugins = controller.getSuspendedPlugins()
+        val lastCrashSummary = controller.getLastCrashSummary()
+
         val description = TextView(activity).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             typeface = AndroidUtilities.regular()
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
-            text = LocaleController.getString(R.string.PluginsSafeModeInfo)
+            text = if (suspendedPlugins.isNotEmpty()) {
+                buildString {
+                    append(LocaleController.getString(R.string.PluginsSafeModeInfo))
+                    append("\n\nПриостановлено плагинов: ")
+                    append(suspendedPlugins.size)
+                    if (!lastCrashSummary.isNullOrBlank()) {
+                        append("\n(")
+                        append(lastCrashSummary.take(120))
+                        append(")")
+                    }
+                }
+            } else {
+                LocaleController.getString(R.string.PluginsSafeModeInfo)
+            }
         }
         linearLayout.addView(
             description,
@@ -99,19 +116,58 @@ class SafeModeBottomSheet(fragment: BaseFragment) :
 
         val button = ButtonWithCounterView(activity, true, resourcesProvider).apply {
             setRound()
-            setText(LocaleController.getString(R.string.Disable), false)
-            setOnClickListener {
-                dismiss()
-                editor.putBoolean(
-                    "pluginsSafeMode",
-                    false.also { pluginsSafeMode = false }).apply()
-                PluginsController.getInstance().restart(false)
+            if (suspendedPlugins.isNotEmpty()) {
+                setText("Восстановить плагины (${suspendedPlugins.size})", false)
+                setOnClickListener {
+                    dismiss()
+                    controller.restoreSuspendedPlugins()
+                }
+            } else {
+                setText(LocaleController.getString(R.string.Disable), false)
+                setOnClickListener {
+                    dismiss()
+                    editor.putBoolean(
+                        "pluginsSafeMode",
+                        false.also { pluginsSafeMode = false }).apply()
+                    controller.restart(false)
+                }
             }
         }
         linearLayout.addView(
             button,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48f, 0, 16f, 28f, 16f, 16f),
+            LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT,
+                48f,
+                0,
+                16f,
+                28f,
+                16f,
+                if (suspendedPlugins.isNotEmpty()) 4f else 16f
+            ),
         )
+
+        if (suspendedPlugins.isNotEmpty()) {
+            val disableOnlyButton = TextView(activity).apply {
+                gravity = Gravity.CENTER
+                typeface = AndroidUtilities.bold()
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+                setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText4))
+                background = Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector), 2)
+                text = "Отключить без восстановления"
+                setOnClickListener {
+                    dismiss()
+                    controller.clearSuspendedPlugins()
+                    editor.putBoolean(
+                        "pluginsSafeMode",
+                        false.also { pluginsSafeMode = false }).apply()
+                    controller.restart(false)
+                }
+            }
+            linearLayout.addView(
+                disableOnlyButton,
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 42f, 0, 16f, 0f, 16f, 12f),
+            )
+        }
 
         setCustomView(frameLayout)
     }

@@ -25,6 +25,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsConfig;
+import com.exteragram.messenger.exteralight.modularsections.ModularSectionsRenderer;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -49,6 +51,7 @@ public class DrawerMenuView extends ScrollView {
     private final Paint topGradientPaint = new Paint();
     private LinearGradient topGradient;
     private int lastGradientColor;
+    private boolean lastModularApplied;
 
     public DrawerMenuView(Context context) {
         super(context);
@@ -59,6 +62,7 @@ public class DrawerMenuView extends ScrollView {
         container.setPadding(0, dp(CONTAINER_VERTICAL_PADDING_DP), 0, dp(CONTAINER_VERTICAL_PADDING_DP) + AndroidUtilities.navigationBarHeight);
         addView(container, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        applyBackgroundColors();
         updateGradient();
     }
 
@@ -122,6 +126,7 @@ public class DrawerMenuView extends ScrollView {
             }
             hasVisibleItems = true;
         }
+        applyModularStyling(false);
     }
 
     public void updateUnreadCounters(int currentAccount) {
@@ -134,19 +139,97 @@ public class DrawerMenuView extends ScrollView {
     }
 
     public void updateColors() {
-        for (int i = 0; i < container.getChildCount(); i++) {
-            var child = container.getChildAt(i);
-            if (child instanceof DrawerMenuItemView itemView) {
-                itemView.updateColors();
-            } else {
-                child.setBackgroundColor(Theme.getDividerColor(null));
-            }
-        }
+        applyBackgroundColors();
+        applyModularStyling(true);
         updateGradient();
     }
 
+    private void applyBackgroundColors() {
+        int bgColor = Theme.getColor(ModularSectionsConfig.getApplyDrawer()
+                ? Theme.key_windowBackgroundGray
+                : COLOR_KEY_BACKGROUND);
+        setBackgroundColor(bgColor);
+        container.setBackgroundColor(bgColor);
+    }
+
+    private void applyModularStyling(boolean fromUpdateColors) {
+        boolean modular = ModularSectionsConfig.getApplyDrawer();
+        boolean modeChanged = modular != lastModularApplied;
+        lastModularApplied = modular;
+        int count = container.getChildCount();
+
+        if (!modular) {
+            for (int i = 0; i < count; i++) {
+                View child = container.getChildAt(i);
+                if (child instanceof DrawerMenuItemView itemView) {
+                    if (modeChanged || !fromUpdateColors) {
+                        itemView.clearModularStyle();
+                    } else {
+                        itemView.updateColors();
+                    }
+                } else {
+                    child.setBackgroundColor(Theme.getDividerColor(null));
+                    if (child.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+                        int h = Math.max(1, dp(DIVIDER_HEIGHT_DP));
+                        int v = dp(DIVIDER_VERTICAL_MARGIN_DP);
+                        if (lp.height != h || lp.topMargin != v || lp.bottomMargin != v) {
+                            lp.height = h;
+                            lp.topMargin = v;
+                            lp.bottomMargin = v;
+                            child.setLayoutParams(lp);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        boolean firstItemHandled = false;
+        int i = 0;
+        while (i < count) {
+            View child = container.getChildAt(i);
+            if (!(child instanceof DrawerMenuItemView)) {
+                child.setBackgroundColor(0);
+                if (child.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+                    int spacerH = dp(6f);
+                    if (lp.height != spacerH || lp.topMargin != 0 || lp.bottomMargin != 0) {
+                        lp.height = spacerH;
+                        lp.topMargin = 0;
+                        lp.bottomMargin = 0;
+                        child.setLayoutParams(lp);
+                    }
+                }
+                i++;
+                continue;
+            }
+
+            int groupStart = i;
+            while (i < count && container.getChildAt(i) instanceof DrawerMenuItemView) {
+                i++;
+            }
+            int groupSize = i - groupStart;
+            for (int j = 0; j < groupSize; j++) {
+                DrawerMenuItemView itemView = (DrawerMenuItemView) container.getChildAt(groupStart + j);
+                int pos;
+                if (groupSize == 1) {
+                    pos = ModularSectionsRenderer.POS_SINGLE;
+                } else if (j == 0) {
+                    pos = ModularSectionsRenderer.POS_TOP;
+                } else if (j == groupSize - 1) {
+                    pos = ModularSectionsRenderer.POS_BOTTOM;
+                } else {
+                    pos = ModularSectionsRenderer.POS_MIDDLE;
+                }
+                itemView.applyModularStyle(pos, !firstItemHandled);
+                firstItemHandled = true;
+            }
+        }
+    }
+
     private void updateGradient() {
-        int color = Theme.getColor(COLOR_KEY_BACKGROUND);
+        int color = Theme.getColor(ModularSectionsConfig.getApplyDrawer()
+                ? Theme.key_windowBackgroundGray
+                : COLOR_KEY_BACKGROUND);
         if (topGradient == null || color != lastGradientColor) {
             lastGradientColor = color;
             topGradient = new LinearGradient(0, 0, 0, dp(16), new int[]{color, 0x00ffffff & color}, null, Shader.TileMode.CLAMP);

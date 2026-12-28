@@ -35,6 +35,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.config.BottomNavigationBar;
+import com.exteragram.messenger.exteralight.ExteraLightStyleConfig;
 import com.exteragram.messenger.utils.ui.material.Material3Tokens;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -222,11 +223,12 @@ public final class MainTabsUiHelper {
     }
 
     public static <K> SpringAnimation createMaterial3IndicatorSizeSpring(K target, FloatPropertyCompat<K> property) {
+        final boolean expressive = ExteraLightStyleConfig.getExpressiveNavIndicatorEnabled();
         return new SpringAnimation(target, property)
                 .setMinimumVisibleChange(MATERIAL3_NAV_BAR_SPRING_MIN_VISIBLE_CHANGE)
                 .setSpring(new SpringForce(0f)
-                        .setDampingRatio(Material3Tokens.DEFAULT_SPATIAL_DAMPING)
-                        .setStiffness(Material3Tokens.DEFAULT_SPATIAL_STIFFNESS));
+                        .setDampingRatio(expressive ? Material3Tokens.FAST_SPATIAL_DAMPING : Material3Tokens.DEFAULT_SPATIAL_DAMPING)
+                        .setStiffness(expressive ? Material3Tokens.FAST_SPATIAL_STIFFNESS : Material3Tokens.DEFAULT_SPATIAL_STIFFNESS));
     }
 
     public static <K> SpringAnimation createMaterial3ColorSpring(K target, FloatPropertyCompat<K> property) {
@@ -246,7 +248,8 @@ public final class MainTabsUiHelper {
     }
 
     public static int getMainTabSelectedIndicatorColor(int color, float alpha) {
-        return Theme.multAlpha(color, MATERIAL3_NAV_BAR_ACTIVE_INDICATOR_ALPHA * alpha);
+        float baseAlpha = ExteraLightStyleConfig.getExpressiveNavIndicatorEnabled() ? 0.165f : MATERIAL3_NAV_BAR_ACTIVE_INDICATOR_ALPHA;
+        return Theme.multAlpha(color, baseAlpha * alpha);
     }
 
     public static void setMainTabSelectedIndicatorBounds(RectF out, float viewWidth, int viewHeight, float sizeProgress) {
