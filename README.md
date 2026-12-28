@@ -13,7 +13,6 @@
   <img src="https://img.shields.io/badge/Telegram-13.2.2-103728.svg" alt="Telegram 13.2.2">
   <img src="https://img.shields.io/badge/Monarch-v0.5.0-0E3325.svg" alt="Monarch v0.5.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/Лицензия-GPL--3.0-orange.svg" alt="Лицензия"></a>
-  <a href="https://rel1ght.ru"><img src="https://img.shields.io/badge/Сайт-rel1ght.ru-2E7D5B.svg" alt="Сайт"></a>
 </p>
 
 > **Важно:** `exteraLight` — это форк [exteraGram](https://github.com/exteraSquad/exteraGram), а не отдельный форк Telegram. Пожалуйста, соблюдайте лицензию GPLv3 и дополнительные условия использования `exteraGram` и `Telegram`.
